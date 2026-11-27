@@ -161,9 +161,9 @@ class Registry:
         self.variants = variants if variants is not None else {sid: [s] for sid, s in steps.items()}
 
     @classmethod
-    def load(cls, ctx):
+    def load(cls, ctx, roots=None):
         steps, pipelines, variants = {}, {}, {}
-        for level, root in level_roots(ctx):
+        for level, root in (roots if roots is not None else level_roots(ctx)):
             for p in sorted((root / "steps").glob("*.md")):
                 manifest, body = parse_step_text(p.read_text(), p)
                 errors, _ = validate(manifest, body)

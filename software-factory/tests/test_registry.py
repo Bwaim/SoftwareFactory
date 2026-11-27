@@ -73,3 +73,9 @@ def test_expand_worktree_pipeline(inited):
     write_pipeline(inited.fdir, {"id": "solo", "worktree": True, "steps": ["only"]})
     reg = Registry.load(ctx_of(inited))
     assert [e["id"] for e in reg.expand(reg.pipeline("solo"))] == ["create-worktree", "only"]
+
+
+def test_load_with_custom_roots(inited, tmp_path):
+    write_step(tmp_path, "staged", {"description": "staged"})
+    reg = Registry.load(ctx_of(inited), roots=[("local", tmp_path)])
+    assert reg.step("staged").level == "local"

@@ -314,3 +314,10 @@ def test_docs_describe_delete():
     assert "**Delete a step**" in readme and "`factory step delete <id> [--level local|generic] [--dry-run]`" in readme
     assert "### Pipeline editor" in readme
     assert "(`step-delete`)" in skill and "factory step delete <id> --level <level> --dry-run --json" in skill
+
+
+def test_referenced_names_command_and_done_check():
+    manifest = {"type": "ai", "done_check": "bash $FACTORY_STEP_DIR/check.sh"}
+    body = "run ${FACTORY_STEP_DIR}/x.sh"
+    assert step_delete.referenced_names(manifest, body) == ["check.sh"]
+    assert step_delete.referenced_names({**manifest, "type": "command"}, body) == ["x.sh", "check.sh"]
