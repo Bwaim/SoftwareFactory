@@ -1,7 +1,4 @@
-import difflib
-import shutil
-
-from . import fsio, library, repo, requires
+from . import fsio, install_files, repo, requires
 from .errors import FactoryError
 from .registry import Registry, parse_step_text
 
@@ -79,11 +76,6 @@ def items(ctx):
     return out
 
 
-def diff(dest, src):
-    return "".join(difflib.unified_diff(dest.read_text().splitlines(True), src.read_text().splitlines(True),
-                                        fromfile=str(dest), tofile=f"catalog/{src.parent.name}/{src.name}"))
-
-
 def missing_steps(ctx, item):
     if item["kind"] != "pipeline":
         return []
@@ -100,23 +92,14 @@ def install(ctx, item_id, target, with_steps=False, replace=False, dry_run=False
     if with_steps:
         for sid in missing:
             sources += step_files(sid)
-    plan = {"files": [], "conflicts": [], "missing_steps": missing, "written": [], "library_commit": None}
-    for src in sources:
-        dest = dest_of(root, src)
-        plan["files"].append(str(dest))
-        if dest.exists() and dest.read_bytes() != src.read_bytes():
-            plan["conflicts"].append({"path": str(dest), "diff": diff(dest, src)})
+    items = [install_files.Item(dest_of(root, src), src.read_text(encoding="utf-8", newline=""),
+                                f"catalog/{src.parent.name}/{src.name}", src.suffix == ".sh") for src in sources]
+    plan = {"files": [str(i.dest) for i in items], "conflicts": install_files.conflicts(items),
+            "missing_steps": missing, "written": [], "library_commit": None}
     if dry_run:
         return plan
     if plan["conflicts"] and not replace:
         raise FactoryError("Some files already exist and differ. Show the difference to the user, then run again with --replace after approval.")
-    for src in sources:
-        dest = dest_of(root, src)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, dest)
-        if src.suffix == ".sh":
-            dest.chmod(0o755)
-        plan["written"].append(str(dest))
-    if target == "generic" and library.in_git(root):
-        plan["library_commit"] = {"message": library.message("add", item["kind"], item_id), "paths": plan["written"]}
+    plan["written"] = install_files.write(items, skip_same=False)
+    plan["library_commit"] = install_files.commit_offer(ctx, target, root, "add", item["kind"], item_id, plan["written"])
     return plan
