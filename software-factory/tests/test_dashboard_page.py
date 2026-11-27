@@ -147,6 +147,11 @@ def test_launch_popup_opens_editor_on_a_new_pipeline():
     assert 'else if (params.get("new_pipeline")) openModel(emptyModel(), null);' in editor
 
 
+def test_launch_modal_has_import():
+    assert 'button("Import"' in PAGE
+    assert 'import: "1"' in PAGE
+
+
 def test_migration_commit_notice():
     for text in ['id="migration"', "library_commit", "The factory migrated the library. These files are not committed:", "Commit to library", "/api/library/commit"]:
         assert text in PAGE
