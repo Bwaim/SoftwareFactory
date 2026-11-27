@@ -434,3 +434,97 @@ def test_executable_only_for_flagged_scripts(inited):
     assert by_path(result)["steps/x.sh"]["executable"] is False
     x = inited.fdir / "steps" / "x.sh"
     assert x.exists() and not x.stat().st_mode & 0o111
+
+
+def test_export_skips_binary_script(inited):
+    s = write_step(inited.fdir, "s", {"type": "command"}, '"$FACTORY_STEP_DIR/helper.bin"\n')
+    (s.parent / "helper.bin").write_bytes(b"\xff\xfe\x00\x81binary")
+    result = share.export(ctx_of(inited), "step", "s")
+    assert paths(result) == ["steps/s.md"]
+    assert result["warnings"] == [
+        "The file `helper.bin` used by step `s` is not exported: only text files can travel in a bundle."
+    ]
+    share.parse(share.bundle_text(result["bundle"]))
+
+
+def requires_step(value):
+    f = step_file("a")
+    f["text"] = f["text"].replace("type: command\n", f"type: command\nrequires: {value}\n")
+    return f
+
+
+MALFORMED = [
+    ("requires-items", lambda: mk("step", "a", [requires_step("[1, git]")])),
+    ("requires-string", lambda: mk("step", "a", [requires_step("git")])),
+    ("group-children", lambda: mk("step", "g", [{"path": "steps/g.md", "role": "step",
+                                                "text": "---\nid: g\ndescription: d\ntype: group\nsteps: [5]\n---\n"}])),
+    ("pipeline-steps-int", lambda: mk("pipeline", "p", [pipeline_file("id: p\nworktree: false\nsteps: [5]\n")])),
+    ("pipeline-steps-str", lambda: mk("pipeline", "p", [pipeline_file("id: p\nworktree: false\nsteps: a\n"), step_file("a")])),
+    ("pipeline-steps-no-id", lambda: mk("pipeline", "p", [pipeline_file("id: p\nworktree: false\nsteps: [{column: x}]\n")])),
+    ("pipeline-steps-int-id", lambda: mk("pipeline", "p", [pipeline_file("id: p\nworktree: false\nsteps: [{id: 5}]\n")])),
+    ("pipeline-inputs", lambda: mk("pipeline", "p", [pipeline_file("id: p\nworktree: false\ninputs: [x]\nsteps: [a]\n"),
+                                                     step_file("a")])),
+]
+
+
+@pytest.mark.parametrize("name,make", MALFORMED, ids=[m[0] for m in MALFORMED])
+def test_import_refuses_malformed_fields(inited, name, make):
+    text = share.bundle_text(make())
+    for dry_run in (True, False):
+        with pytest.raises(FactoryError):
+            share.import_bundle(ctx_of(inited), text, dry_run=dry_run)
+    for sub in ("steps/a.md", "steps/g.md", "pipelines/p.yaml"):
+        assert not (inited.fdir / sub).exists()
+
+
+def test_import_turns_unexpected_errors_into_factory_error(inited, monkeypatch):
+    def boom(*args):
+        raise TypeError("unhashable type: 'list'")
+    monkeypatch.setattr(share, "import_warnings", boom)
+    text = share.bundle_text(mk(files=[step_file("a")]))
+    with pytest.raises(FactoryError) as e:
+        share.import_bundle(ctx_of(inited), text)
+    assert str(e.value) == "The bundle is not valid: unhashable type: 'list'"
+    assert not (inited.fdir / "steps" / "a.md").exists()
+
+
+def test_md_check_ignores_case():
+    assert not share.script_name_ok("victim.MD") and not share.script_name_ok("x.Md")
+    with pytest.raises(FactoryError, match="steps/victim.MD"):
+        parse_of(mk(files=[step_file("a", 'cat "$FACTORY_STEP_DIR/victim.MD"\n'), script("victim.MD")]))
+
+
+def test_parse_refuses_paths_equal_after_casefold():
+    body = 'sh "$FACTORY_STEP_DIR/Run.sh"; sh "$FACTORY_STEP_DIR/run.sh"\n'
+    with pytest.raises(FactoryError, match="appears twice"):
+        parse_of(mk(files=[step_file("a", body), script("Run.sh"), script("run.sh")]))
+
+
+def test_export_skips_script_names_equal_after_casefold(inited):
+    s = write_step(inited.fdir, "s", {"type": "command"}, 'sh "$FACTORY_STEP_DIR/run.sh"; sh "$FACTORY_STEP_DIR/Run.sh"\n')
+    (s.parent / "run.sh").write_text("echo low\n")
+    if not (s.parent / "Run.sh").exists():
+        (s.parent / "Run.sh").write_text("echo up\n")
+    result = share.export(ctx_of(inited), "step", "s")
+    assert paths(result) == ["steps/s.md", "steps/run.sh"]
+    assert result["warnings"] == [
+        "The file `Run.sh` used by step `s` is not exported: another script has the same name with a different case."
+    ]
+    share.parse(share.bundle_text(result["bundle"]))
+
+
+def test_parse_strips_bom():
+    text = share.bundle_text(mk(files=[step_file("a")]))
+    assert share.parse("﻿" + text).id == "a"
+    assert share.parse("﻿```json\n" + text + "```\n").id == "a"
+
+
+def test_staging_ignores_broken_symlinks_and_other_files(inited):
+    steps = inited.fdir / "steps"
+    steps.mkdir(parents=True, exist_ok=True)
+    (steps / "dangling.sh").symlink_to(steps / "nowhere.sh")
+    (steps / "sub").mkdir()
+    (steps / "sub" / "dangling").symlink_to(steps / "nowhere")
+    text = share.bundle_text(mk(files=[step_file("a")]))
+    result = share.import_bundle(ctx_of(inited), text)
+    assert (steps / "a.md").exists() and result["written"]

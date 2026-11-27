@@ -44,7 +44,7 @@ def script_name_ok(name):
         and bool(SCRIPT_NAME_RE.fullmatch(name))
         and not name.startswith(".")
         and ".." not in name
-        and not name.endswith(".md")
+        and not name.lower().endswith(".md")
     )
 
 
@@ -78,7 +78,7 @@ def collect_scripts(reg, steps, warnings):
     by_name = {}
     for step in steps:
         for name in step_delete.referenced_names(step.manifest, step.body):
-            if name.endswith(".md"):
+            if name.lower().endswith(".md"):
                 warnings.append(f"The file `{name}` used by step `{step.id}` is not exported: `.md` files cannot travel as scripts.")
                 continue
             if not script_name_ok(name):
@@ -97,7 +97,7 @@ def collect_scripts(reg, steps, warnings):
                     break
             else:
                 copies.append({"path": path, "steps": [step.id]})
-    files = []
+    files, folded = [], set()
     for name, copies in by_name.items():
         first = copies[0]
         data = first["path"].read_bytes()
@@ -110,7 +110,19 @@ def collect_scripts(reg, steps, warnings):
                     + ", ".join(f"`{s}`" for c in copies[1:] for s in c["steps"])
                     + ". Make them the same or rename one."
                 )
-        file = {"path": f"steps/{name}", "role": "script", "text": read_text(first["path"])}
+        users = list(dict.fromkeys(s for c in copies for s in c["steps"]))
+        if name.casefold() in folded:
+            warnings += [f"The file `{name}` used by step `{s}` is not exported: another script has the same name "
+                         "with a different case." for s in users]
+            continue
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            warnings += [f"The file `{name}` used by step `{s}` is not exported: only text files can travel in a bundle."
+                         for s in users]
+            continue
+        folded.add(name.casefold())
+        file = {"path": f"steps/{name}", "role": "script", "text": text}
         file["executable"] = bool(first["path"].stat().st_mode & 0o100)
         files.append(file)
     return files
@@ -150,6 +162,16 @@ def too_big(size):
     return FactoryError(f"The bundle is {size} bytes, over the {MAX_BYTES} byte limit.")
 
 
+def check_entries(path, field, entries):
+    """Refuse a `steps` list whose entries are not step ids or mappings with a step id."""
+    if entries is None:
+        return
+    if not isinstance(entries, list) or not all(
+        isinstance(e, str) or (isinstance(e, dict) and isinstance(e.get("id"), str)) for e in entries
+    ):
+        raise FactoryError(f"{path}: `{field}` must be a list of step ids or of mappings with an `id`.")
+
+
 def check_step(path, sid, text):
     normalized = text.replace("\r\n", "\n")
     try:
@@ -163,6 +185,11 @@ def check_step(path, sid, text):
         raise FactoryError(f"{path}: {errors[0]}")
     if manifest.get("id") != sid:
         raise FactoryError(f"{path}: the step id `{manifest.get('id')}` must equal the file name `{sid}`.")
+    needs = manifest.get("requires")
+    if needs is not None and not (isinstance(needs, list) and all(isinstance(n, str) for n in needs)):
+        raise FactoryError(f"{path}: `requires` must be a list of names.")
+    if manifest.get("type") == "group":
+        check_entries(path, "steps", manifest.get("steps"))
     return manifest, body
 
 
@@ -176,6 +203,9 @@ def check_pipeline(path, pid, text):
     found = data.get("id") or pid
     if found != pid:
         raise FactoryError(f"{path}: the pipeline id `{found}` must equal the file name `{pid}`.")
+    check_entries(path, "steps", data.get("steps"))
+    if data.get("inputs") is not None and not isinstance(data["inputs"], dict):
+        raise FactoryError(f"{path}: `inputs` must be a mapping of input names.")
     return {**data, "id": pid}
 
 
@@ -197,6 +227,8 @@ def classify(path, role):
 def parse(text):
     if not isinstance(text, str):
         raise FactoryError("The bundle is not valid JSON.")
+    if text.startswith("\ufeff"):
+        text = text[1:]
     text = text.strip()
     m = FENCE_RE.fullmatch(text)
     if m:
@@ -247,9 +279,9 @@ def parse(text):
         executable = entry.get("executable", False)
         if not isinstance(executable, bool):
             raise FactoryError(f"{path}: `executable` must be true or false.")
-        if path in seen:
+        if path.casefold() in seen:
             raise FactoryError(f"{path}: the path appears twice in the bundle.")
-        seen.add(path)
+        seen.add(path.casefold())
         item = classify(path, role)
         if role == "step":
             steps[item] = check_step(path, item, body)
@@ -286,9 +318,11 @@ def staged_registry(ctx, parsed, target, root):
     """Load the registry as it would be after the import, without touching the workspace."""
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
-        for folder in ("steps", "pipelines"):
-            if (root / folder).is_dir():
-                shutil.copytree(root / folder, stage / folder)
+        for folder, pattern in (("steps", "*.md"), ("pipelines", "*.yaml")):
+            (stage / folder).mkdir()
+            for src in (root / folder).glob(pattern):
+                if src.is_file():
+                    shutil.copyfile(src, stage / folder / src.name)
         for f in parsed.files:
             dest = stage / f["path"]
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -384,6 +418,21 @@ def import_bundle(ctx, text, target="local", replace=False, dry_run=False):
         raise FactoryError(TARGET_REFUSAL)
     parsed = parse(text)
     root = catalog.dest_root(ctx, target)
+    try:
+        plan, items = plan_import(ctx, parsed, target, root)
+    except (TypeError, AttributeError, ValueError) as e:
+        raise FactoryError(f"The bundle is not valid: {e}")
+    if dry_run:
+        return plan
+    if plan["conflicts"] and not replace:
+        raise FactoryError(CONFLICT_REFUSAL)
+    plan["written"] = install_files.write(items, skip_same=True)
+    plan["library_commit"] = install_files.commit_offer(ctx, target, root, "import", parsed.kind, parsed.id, plan["written"])
+    return plan
+
+
+def plan_import(ctx, parsed, target, root):
+    """Check the bundle against the workspace and list each file with its status. Writes nothing."""
     reg = staged_registry(ctx, parsed, target, root)
     warnings = import_warnings(ctx, parsed, target, reg)
     items, files = [], []
@@ -401,10 +450,4 @@ def import_bundle(ctx, text, target="local", replace=False, dry_run=False):
         files.append(entry)
     plan = {"kind": parsed.kind, "id": parsed.id, "target": target, "files": files, "warnings": warnings,
             "conflicts": any(f["status"] == "different" for f in files)}
-    if dry_run:
-        return plan
-    if plan["conflicts"] and not replace:
-        raise FactoryError(CONFLICT_REFUSAL)
-    plan["written"] = install_files.write(items, skip_same=True)
-    plan["library_commit"] = install_files.commit_offer(ctx, target, root, "import", parsed.kind, parsed.id, plan["written"])
-    return plan
+    return plan, items
