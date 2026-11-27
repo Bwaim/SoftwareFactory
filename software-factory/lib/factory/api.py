@@ -79,6 +79,7 @@ def info(server, query, body):
         "adapter": server.adapter,
         "capabilities": server.capabilities,
         "library_commit": server.library_commit,
+        "library": bool(ctx.library()),
     }
 
 
@@ -322,6 +323,28 @@ def pipeline(server, pid, query, body):
 def pipeline_copy(server, query, body):
     from . import pipeline_store
     return pipeline_store.copy(registry(server), body["source"], body["new_id"])
+
+
+@route("POST", "/api/share/export")
+def share_export(server, query, body):
+    from . import share
+    return share.export(server.ctx, body["kind"], body["id"])
+
+
+@route("POST", "/api/share/import/dry-run")
+def share_import_dry_run(server, query, body):
+    from . import share
+    with server.server.activity():
+        return share.import_bundle(server.ctx, body["text"], body.get("target") or "local", dry_run=True)
+
+
+@route("POST", "/api/share/import")
+def share_import(server, query, body):
+    from . import share
+    with server.server.activity():
+        return share.import_bundle(
+            server.ctx, body["text"], body.get("target") or "local", replace=bool(body.get("replace"))
+        )
 
 
 @route("POST", "/api/pipelines/check")
