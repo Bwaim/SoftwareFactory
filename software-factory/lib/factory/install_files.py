@@ -1,4 +1,5 @@
 import difflib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +16,12 @@ class Item:
 
 def _disk_text(item):
     return item.dest.read_bytes().decode("utf-8", errors="replace")
+
+
+def _umask():
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def status(item):
@@ -38,8 +45,7 @@ def write(items, skip_same=False):
         if skip_same and status(item) == "same":
             continue
         fsio.atomic_write_text(item.dest, item.text)
-        if item.executable:
-            item.dest.chmod(0o755)
+        item.dest.chmod(0o755 if item.executable else 0o666 & ~_umask())
         written.append(str(item.dest))
     return written
 

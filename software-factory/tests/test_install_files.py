@@ -35,3 +35,13 @@ def test_conflicts_carry_label(tmp_path):
 
 def test_commit_offer_none_when_nothing_written(tmp_path):
     assert install_files.commit_offer(None, "generic", tmp_path, "import", "step", "x", []) is None
+
+
+def test_write_non_executable_respects_umask(tmp_path):
+    old = os.umask(0o022)
+    try:
+        dest = tmp_path / "a.md"
+        install_files.write([Item(dest, "x\n", "steps/a.md", False)])
+        assert os.stat(dest).st_mode & 0o777 == 0o644
+    finally:
+        os.umask(old)
