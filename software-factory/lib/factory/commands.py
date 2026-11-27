@@ -1,4 +1,5 @@
 import os
+import shlex
 import sys
 
 from . import cli
@@ -902,8 +903,11 @@ def export_cmd(args):
         return
     text = share.bundle_text(result["bundle"])
     if args.out:
-        with open(args.out, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
+        try:
+            with open(args.out, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+        except OSError as e:
+            raise FactoryError(f"Cannot write {args.out}: {e.strerror or e}")
     else:
         sys.stdout.write(text)
 
@@ -911,11 +915,17 @@ def export_cmd(args):
 @cli.command("import")
 def import_cmd(args):
     from . import share
-    if args.file == "-":
-        text = sys.stdin.buffer.read().decode("utf-8", errors="strict")
-    else:
-        with open(args.file, encoding="utf-8", newline="") as f:
-            text = f.read()
+    name = "stdin" if args.file == "-" else args.file
+    try:
+        if args.file == "-":
+            text = sys.stdin.buffer.read().decode("utf-8", errors="strict")
+        else:
+            with open(args.file, encoding="utf-8", newline="") as f:
+                text = f.read()
+    except UnicodeDecodeError:
+        raise FactoryError(f"{name} is not UTF-8 text.")
+    except OSError as e:
+        raise FactoryError(f"Cannot read {name}: {e.strerror or e}")
     target = "generic" if args.generic else "local"
     result = share.import_bundle(ctx_of(args), text, target, args.replace, args.dry_run)
     if args.json:
@@ -923,6 +933,8 @@ def import_cmd(args):
         return
     for f in result["files"]:
         print(f"{f['status']} {f['path']}")
+        if args.dry_run and f.get("diff"):
+            print(f["diff"], end="" if f["diff"].endswith("\n") else "\n")
     if args.dry_run:
         code = [f for f in result["files"] if f.get("text") is not None and (f["role"] == "script" or f.get("runs_shell"))]
         if code:
@@ -935,6 +947,10 @@ def import_cmd(args):
         print(f"Warning: {w}")
     for path in result.get("written", []):
         print(path)
+    offer = result.get("library_commit")
+    if offer:
+        paths = " ".join(shlex.quote(p) for p in offer["paths"])
+        print(f"Library commit offer: factory library commit {shlex.quote(offer['message'])} {paths}")
 
 
 @cli.command("migrate")
