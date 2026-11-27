@@ -1,18 +1,26 @@
 import json
 import re
+import shutil
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 import yaml
 
-from . import step_delete
+from . import catalog, hidden, install_files, pipeline_check, requires, step_delete
 from .errors import FactoryError
-from .registry import Registry, is_valid_id, normalize_entry, parse_step_text
+from .registry import Registry, all_pipeline_files, is_valid_id, level_roots, normalize_entry, parse_step_text
 from .step_format import validate
 
 FORMAT = "software-factory-bundle"
 VERSION = 1
 MAX_BYTES = 2 * 1024 * 1024
 BUILTIN_REFUSAL = "Built-in items cannot be exported. Everyone already has them."
+TARGET_REFUSAL = "The target must be `local` or `generic`."
+CONFLICT_REFUSAL = "Some files already exist and differ. Show the difference to the user, then run again with --replace after approval."
+LEVEL_ORDER = ("builtin", "generic", "local")
+LEVEL_NAMES = {"builtin": "built-in", "generic": "library", "local": "local"}
+MISSING_STEP_RE = re.compile(r"The step `([^`]*)` does not exist\.")
 SCRIPT_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 STEP_PATH_RE = re.compile(r"steps/([a-z][a-z0-9_-]*)\.md")
 PIPELINE_PATH_RE = re.compile(r"pipelines/([a-z][a-z0-9_-]*)\.yaml")
@@ -268,3 +276,135 @@ def parse(text):
             raise FactoryError(f"{path}: no step in the bundle references this script.")
     pipeline = pipelines[main_id] if kind == "pipeline" else None
     return Parsed(kind, main_id, files, steps, pipeline)
+
+
+def runs_shell(manifest):
+    return manifest.get("type") == "command" or bool(manifest.get("done_check"))
+
+
+def staged_registry(ctx, parsed, target, root):
+    """Load the registry as it would be after the import, without touching the workspace."""
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)
+        for folder in ("steps", "pipelines"):
+            if (root / folder).is_dir():
+                shutil.copytree(root / folder, stage / folder)
+        for f in parsed.files:
+            dest = stage / f["path"]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(f["text"].encode("utf-8"))
+        roots = [(level, stage if level == target else r) for level, r in level_roots(ctx)]
+        try:
+            return Registry.load(ctx, roots)
+        except FactoryError as e:
+            raise FactoryError(str(e).replace(str(stage), str(root)))
+
+
+def shadow_warnings(kind, item_id, target, levels):
+    """`levels` holds the levels other than the target where an item with this id exists."""
+    out = []
+    here = LEVEL_ORDER.index(target)
+    for level in levels:
+        if level == target:
+            continue
+        if LEVEL_ORDER.index(level) < here:
+            out.append(f"This {LEVEL_NAMES[target]} {kind} `{item_id}` will override the "
+                       f"{LEVEL_NAMES[level]} {kind} `{item_id}` in this workspace.")
+        else:
+            out.append(f"The {LEVEL_NAMES[level]} {kind} `{item_id}` hides the imported "
+                       f"{LEVEL_NAMES[target]} {kind} `{item_id}` in this workspace.")
+    return out
+
+
+def missing_steps(reg, ids):
+    missing, seen = [], set()
+
+    def visit(sid):
+        if sid in seen:
+            return
+        seen.add(sid)
+        step = reg.steps.get(sid)
+        if step is None:
+            missing.append(sid)
+        elif step.type == "group":
+            for child in step.children:
+                visit(normalize_entry(child).get("id"))
+
+    for sid in ids:
+        visit(sid)
+    return missing
+
+
+def add(warnings, message):
+    if message not in warnings:
+        warnings.append(message)
+
+
+def import_warnings(ctx, parsed, target, reg):
+    warnings = []
+    if parsed.pipeline is not None:
+        levels = [level for level, pid, _ in all_pipeline_files(ctx) if pid == parsed.id]
+        warnings += shadow_warnings("pipeline", parsed.id, target, levels)
+    for sid in parsed.steps:
+        warnings += shadow_warnings("step", sid, target, [s.level for s in reg.variants.get(sid, [])])
+    if parsed.pipeline is not None:
+        roots = [normalize_entry(e).get("id") for e in parsed.pipeline.get("steps") or []]
+    else:
+        roots = [parsed.id]
+    roots += [normalize_entry(c).get("id") for m, _ in parsed.steps.values() if m.get("type") == "group"
+              for c in m.get("steps") or []]
+    for sid in missing_steps(reg, roots):
+        add(warnings, f"The step `{sid}` is not in the bundle or in this workspace.")
+    needed = []
+    for manifest, _ in parsed.steps.values():
+        for item in manifest.get("requires") or []:
+            if item not in needed:
+                needed.append(item)
+    missing = requires.missing(needed, ctx.main)
+    if missing:
+        warnings.append("Missing requirements: " + ", ".join(missing) + ".")
+    if parsed.pipeline is not None:
+        problems = pipeline_check.check(reg, parsed.pipeline, ctx.columns(), target, hidden.ids(ctx))
+        blocking = []
+        for p in problems:
+            m = MISSING_STEP_RE.fullmatch(p.message)
+            if p.level == "error" and m:
+                add(warnings, f"The step `{m.group(1)}` is not in the bundle or in this workspace.")
+            elif p.level == "error":
+                blocking.append(p.message)
+            else:
+                add(warnings, p.message)
+        if blocking:
+            raise FactoryError(" ".join(blocking))
+    return warnings
+
+
+def import_bundle(ctx, text, target="local", replace=False, dry_run=False):
+    if target not in ("local", "generic"):
+        raise FactoryError(TARGET_REFUSAL)
+    parsed = parse(text)
+    root = catalog.dest_root(ctx, target)
+    reg = staged_registry(ctx, parsed, target, root)
+    warnings = import_warnings(ctx, parsed, target, reg)
+    items, files = [], []
+    for f in parsed.files:
+        item = install_files.Item(root / f["path"], f["text"], f"bundle/{f['path']}",
+                                  f["role"] == "script" and f["executable"])
+        shell = f["role"] == "step" and runs_shell(parsed.steps[Path(f["path"]).stem][0])
+        status = install_files.status(item)
+        entry = {"path": f["path"], "role": f["role"], "status": status, "executable": item.executable, "runs_shell": shell}
+        if status == "new" or (status == "different" and (f["role"] == "script" or shell)):
+            entry["text"] = f["text"]
+        if status == "different":
+            entry["diff"] = install_files.diff(item)
+        items.append(item)
+        files.append(entry)
+    plan = {"kind": parsed.kind, "id": parsed.id, "target": target, "files": files, "warnings": warnings,
+            "conflicts": any(f["status"] == "different" for f in files)}
+    if dry_run:
+        return plan
+    if plan["conflicts"] and not replace:
+        raise FactoryError(CONFLICT_REFUSAL)
+    plan["written"] = install_files.write(items, skip_same=True)
+    plan["library_commit"] = install_files.commit_offer(ctx, target, root, "import", parsed.kind, parsed.id, plan["written"])
+    return plan

@@ -1,4 +1,5 @@
 import pytest
+import yaml
 
 from factory import repo, share
 from factory.errors import FactoryError
@@ -249,3 +250,187 @@ def test_parse_rejects_lone_surrogate_in_text():
     assert "\\ud800" in raw
     with pytest.raises(FactoryError, match="steps/r.sh"):
         share.parse(raw)
+
+
+CONFLICT = "Some files already exist and differ. Show the difference to the user, then run again with --replace after approval."
+
+
+def by_path(result):
+    return {f["path"]: f for f in result["files"]}
+
+
+def export_and_delete(inited, kind, item_id):
+    ctx = ctx_of(inited)
+    text = share.bundle_text(share.export(ctx, kind, item_id)["bundle"])
+    for f in share.parse(text).files:
+        (inited.fdir / f["path"]).unlink(missing_ok=True)
+    return text
+
+
+def command_pipeline(inited):
+    a = write_step(inited.fdir, "a", {"type": "command"}, 'sh "$FACTORY_STEP_DIR/run.sh"\n')
+    run = a.parent / "run.sh"
+    run.write_text("echo hi\n")
+    run.chmod(0o755)
+    write_step(inited.fdir, "b", {})
+    write_pipeline(inited.fdir, {"id": "p", "steps": ["a", "b"]})
+    return export_and_delete(inited, "pipeline", "p")
+
+
+def test_dry_run_lists_statuses_and_text(inited):
+    text = command_pipeline(inited)
+    result = share.import_bundle(ctx_of(inited), text, dry_run=True)
+    assert (result["kind"], result["id"], result["target"]) == ("pipeline", "p", "local")
+    files = by_path(result)
+    assert list(files) == ["pipelines/p.yaml", "steps/a.md", "steps/b.md", "steps/run.sh"]
+    assert all(f["status"] == "new" and f["text"] and "diff" not in f for f in files.values())
+    assert files["steps/a.md"]["runs_shell"] is True
+    assert files["steps/b.md"]["runs_shell"] is False
+    assert files["steps/run.sh"]["executable"] is True and files["steps/run.sh"]["role"] == "script"
+    assert result["conflicts"] is False and "written" not in result
+    assert not (inited.fdir / "pipelines" / "p.yaml").exists()
+
+
+def test_reimport_is_noop(inited):
+    text = command_pipeline(inited)
+    ctx = ctx_of(inited)
+    for target in ("local", "generic"):
+        first = share.import_bundle(ctx, text, target=target)
+        assert first["written"]
+        again = share.import_bundle(ctx, text, target=target)
+        assert all(f["status"] == "same" for f in again["files"])
+        assert again["written"] == [] and again["library_commit"] is None
+
+
+def test_conflict_needs_replace_and_shows_full_script(inited):
+    text = command_pipeline(inited)
+    ctx = ctx_of(inited)
+    share.import_bundle(ctx, text)
+    run = inited.fdir / "steps" / "run.sh"
+    run.write_text("echo changed\n")
+    run.chmod(0o644)
+    plan = share.import_bundle(ctx, text, dry_run=True)
+    f = by_path(plan)["steps/run.sh"]
+    assert f["status"] == "different" and "echo changed" in f["diff"] and f["text"] == "echo hi\n"
+    assert plan["conflicts"] is True
+    with pytest.raises(FactoryError) as e:
+        share.import_bundle(ctx, text)
+    assert str(e.value) == CONFLICT
+    assert run.read_text() == "echo changed\n"
+    done = share.import_bundle(ctx, text, replace=True)
+    assert done["written"] == [str(run)]
+    assert run.read_text() == "echo hi\n" and run.stat().st_mode & 0o100
+
+
+def test_generic_import_commit_offer(inited):
+    text = command_pipeline(inited)
+    result = share.import_bundle(ctx_of(inited), text, target="generic")
+    assert result["library_commit"]["message"] == "Factory library: import pipeline p"
+    lib = str(inited.library.resolve())
+    assert result["library_commit"]["paths"] == result["written"]
+    assert len(result["written"]) == 4
+    assert all(p.startswith(lib + "/") for p in result["written"])
+    assert (inited.library / "pipelines" / "p.yaml").exists()
+
+
+def test_bad_target_refused(inited):
+    text = command_pipeline(inited)
+    with pytest.raises(FactoryError) as e:
+        share.import_bundle(ctx_of(inited), text, target="library")
+    assert str(e.value) == "The target must be `local` or `generic`."
+    assert not (inited.library / "pipelines" / "p.yaml").exists()
+    assert not (inited.fdir / "pipelines" / "p.yaml").exists()
+
+
+def test_generic_without_library_refused(inited):
+    text = command_pipeline(inited)
+    data = yaml.safe_load((inited.fdir / "factory.yaml").read_text())
+    data.pop("library")
+    (inited.fdir / "factory.yaml").write_text(yaml.safe_dump(data))
+    with pytest.raises(FactoryError) as e:
+        share.import_bundle(ctx_of(inited), text, target="generic")
+    assert str(e.value) == "No library is configured."
+
+
+def group_file(sid, children):
+    text = f"---\nid: {sid}\ndescription: d\ntype: group\nsteps: [{', '.join(children)}]\n---\n"
+    return {"path": f"steps/{sid}.md", "role": "step", "text": text}
+
+
+def test_import_blocks_group_loop(inited):
+    write_step(inited.fdir, "x", {"type": "group", "steps": ["y"]}, body="")
+    text = share.bundle_text(mk("step", "y", [group_file("y", ["x"])]))
+    for dry_run in (True, False):
+        with pytest.raises(FactoryError, match="Group step loop"):
+            share.import_bundle(ctx_of(inited), text, dry_run=dry_run)
+    assert not (inited.fdir / "steps" / "y.md").exists()
+
+
+def pipeline_file(text):
+    return {"path": "pipelines/p.yaml", "role": "pipeline", "text": text}
+
+
+def test_import_blocks_pipeline_errors_but_warns_missing_step(inited):
+    ctx = ctx_of(inited)
+    bad = share.bundle_text(mk("pipeline", "p", [pipeline_file("id: p\nsteps: [a]\n"), step_file("a")]))
+    with pytest.raises(FactoryError, match="no `worktree` key"):
+        share.import_bundle(ctx, bad)
+    assert not (inited.fdir / "pipelines" / "p.yaml").exists()
+    ok = share.bundle_text(mk("pipeline", "p", [pipeline_file("id: p\nworktree: false\nsteps: [a, ghost]\n"), step_file("a")]))
+    result = share.import_bundle(ctx, ok)
+    assert "The step `ghost` is not in the bundle or in this workspace." in result["warnings"]
+    assert not any("does not exist" in w for w in result["warnings"])
+    assert (inited.fdir / "pipelines" / "p.yaml").exists()
+
+
+def plain_step(sid):
+    return {"path": f"steps/{sid}.md", "role": "step", "text": f"---\nid: {sid}\ndescription: d\ntype: ai\n---\n\nDo it.\n"}
+
+
+def test_shadow_warnings(inited):
+    ctx = ctx_of(inited)
+    text = share.bundle_text(mk("step", "user-validation", [plain_step("user-validation")]))
+    local = share.import_bundle(ctx, text, dry_run=True)
+    assert local["warnings"] == ["This local step `user-validation` will override the built-in step `user-validation` in this workspace."]
+    generic = share.import_bundle(ctx, text, target="generic", dry_run=True)
+    assert generic["warnings"] == ["This library step `user-validation` will override the built-in step `user-validation` in this workspace."]
+    write_step(inited.fdir, "s", {})
+    hidden = share.import_bundle(ctx, share.bundle_text(mk("step", "s", [plain_step("s")])), target="generic", dry_run=True)
+    assert hidden["warnings"] == ["The local step `s` hides the imported library step `s` in this workspace."]
+
+
+def test_pipeline_shadow_and_missing_requirements(inited):
+    ctx = ctx_of(inited)
+    write_pipeline(inited.library, {"id": "p", "steps": ["a"]})
+    step = step_file("a")
+    step["text"] = step["text"].replace("type: command\n", "type: command\nrequires: [no-such-tool-xyz]\n")
+    text = share.bundle_text(mk("pipeline", "p", [pipeline_file("id: p\nworktree: false\nsteps: [a]\n"), step]))
+    warnings = share.import_bundle(ctx, text, dry_run=True)["warnings"]
+    assert "This local pipeline `p` will override the library pipeline `p` in this workspace." in warnings
+    assert "Missing requirements: no-such-tool-xyz." in warnings
+
+
+def test_round_trip_preserves_bytes(inited):
+    a = inited.fdir / "steps" / "a.md"
+    a.parent.mkdir(parents=True, exist_ok=True)
+    a.write_bytes('---\nid: a\ndescription: d\ntype: command\n---\n\nsh "$FACTORY_STEP_DIR/run.sh" # é ✓'.encode())
+    run = a.parent / "run.sh"
+    run.write_bytes(b"echo one\r\necho two\r\n")
+    b = a.parent / "b.md"
+    b.write_bytes(b"---\r\nid: b\r\ndescription: d\r\ntype: ai\r\n---\r\n\r\nDo b.\r\n")
+    write_pipeline(inited.fdir, {"id": "p", "steps": ["a", "b"]})
+    originals = {p: p.read_bytes() for p in (a, run, b, inited.fdir / "pipelines" / "p.yaml")}
+    text = export_and_delete(inited, "pipeline", "p")
+    assert not any(p.exists() for p in originals)
+    share.import_bundle(ctx_of(inited), text)
+    assert {p: p.read_bytes() for p in originals} == originals
+    again = share.import_bundle(ctx_of(inited), text, dry_run=True)
+    assert all(f["status"] == "same" for f in again["files"])
+
+
+def test_executable_only_for_flagged_scripts(inited):
+    text = share.bundle_text(mk("step", "a", [step_file("a", 'sh "$FACTORY_STEP_DIR/x.sh"\n'), script("x.sh")]))
+    result = share.import_bundle(ctx_of(inited), text)
+    assert by_path(result)["steps/x.sh"]["executable"] is False
+    x = inited.fdir / "steps" / "x.sh"
+    assert x.exists() and not x.stat().st_mode & 0o111
