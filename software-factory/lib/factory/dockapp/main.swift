@@ -281,15 +281,52 @@ final class StatusScreen: NSView {
     }
 }
 
-final class MessageRelay: NSObject, WKScriptMessageHandler {
+final class MessageRelay: NSObject, WKScriptMessageHandlerWithReply {
     weak var app: AppDelegate?
 
     init(app: AppDelegate) {
         self.app = app
     }
 
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    func userContentController(
+        _ controller: WKUserContentController,
+        didReceive message: WKScriptMessage,
+        replyHandler: @escaping (Any?, String?) -> Void
+    ) {
+        if let request = message.body as? [String: Any], request["type"] as? String == "save-file" {
+            guard message.frameInfo.securityOrigin.host == localHost else {
+                return replyHandler(nil, "Only factory pages can save files.")
+            }
+            guard let filename = request["filename"] as? String, let text = request["text"] as? String else {
+                return replyHandler(nil, "The save request needs a file name and a text.")
+            }
+            return SaveFile.ask(filename: filename, text: text, in: message.webView?.window, then: replyHandler)
+        }
         app?.pageSaid(message.body as? String ?? "")
+        replyHandler(nil, nil)
+    }
+}
+
+enum SaveFile {
+    // Replies with the saved path, with nil when the user cancels, or with an error text.
+    static func ask(filename: String, text: String, in window: NSWindow?, then reply: @escaping (Any?, String?) -> Void) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = (filename as NSString).lastPathComponent
+        panel.canCreateDirectories = true
+        let finish: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let url = panel.url else { return reply(nil, nil) }
+            do {
+                try Data(text.utf8).write(to: url, options: .atomic)
+                reply(url.path, nil)
+            } catch {
+                reply(nil, "Cannot save \(url.path): \(error.localizedDescription)")
+            }
+        }
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: finish)
+        } else {
+            finish(panel.runModal())
+        }
     }
 }
 
@@ -363,6 +400,10 @@ final class PageWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // A download or blob link must never replace the page: the editor would lose its unsaved changes.
+        if action.shouldPerformDownload || action.request.url?.scheme == "blob" {
+            return decisionHandler(.cancel)
+        }
         guard let url = action.request.url, !ServerAddress.staysInApp(url) else { return decisionHandler(.allow) }
         NSWorkspace.shared.open(url)
         decisionHandler(.cancel)
@@ -380,11 +421,29 @@ final class PageWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         for action: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
+        if action.shouldPerformDownload || action.request.url?.scheme == "blob" {
+            return nil
+        }
         if let url = action.request.url, !ServerAddress.staysInApp(url) {
             NSWorkspace.shared.open(url)
             return nil
         }
         return app.openTab(next: self, configuration: configuration).webView
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping ([URL]?) -> Void
+    ) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.beginSheetModal(for: window) { response in
+            completionHandler(response == .OK ? panel.urls : nil)
+        }
     }
 }
 
@@ -596,7 +655,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func newConfiguration() -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.processPool = processPool
-        configuration.userContentController.add(relay, name: messageHandlerName)
+        configuration.userContentController.addScriptMessageHandler(relay, contentWorld: .page, name: messageHandlerName)
         configuration.preferences.isElementFullscreenEnabled = true
         return configuration
     }

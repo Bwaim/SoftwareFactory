@@ -857,13 +857,20 @@ function shareField(id, label, node) {
   node.id = id;
   return el("div", { class: "field" }, el("label", { for: id }, label), node);
 }
-function downloadBundle(text, filename) {
+// Resolves to the status text to show: the app saves through its own panel and replies with the path, or nothing on cancel.
+async function downloadBundle(text, filename) {
+  const app = window.webkit?.messageHandlers?.captn;
+  if (app) {
+    const path = await app.postMessage({ type: "save-file", filename, text });
+    return path ? "Saved to " + path + "." : "";
+  }
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   const link = el("a", { href: url, download: filename });
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return "Downloading " + filename + ".";
 }
 async function copyBundle(text, status, fallback) {
   clear(fallback);
@@ -886,10 +893,11 @@ async function openExport(kind, id) {
   for (const w of result.warnings) panel.append(el("div", { class: "problem warning" }, "Warning: " + w));
   const status = el("div", { class: "muted", role: "status" });
   const fallback = el("div");
-  const download = el("button", { type: "button", class: "primary", onclick: () => {
-    downloadBundle(text, result.filename);
-    status.textContent = "Downloading " + result.filename + ".";
-  } }, "Download");
+  const download = el("button", { type: "button", class: "primary", onclick: guard(async () => {
+    status.textContent = "";
+    try { status.textContent = await downloadBundle(text, result.filename); }
+    catch (e) { status.textContent = "Error: " + e.message; }
+  }) }, "Download");
   panel.append(el("div", { class: "muted" }, "File name: " + result.filename),
     el("div", { class: "row" }, download,
       el("button", { type: "button", onclick: guard(() => copyBundle(text, status, fallback)) }, "Copy"),
@@ -931,7 +939,7 @@ async function refreshAfterImport() {
 }
 function openImport() {
   const panel = shareFrame("Import a pipeline or step");
-  const s = state.share = { previewed: null, plan: null, ticket: 0 };
+  const s = state.share = { previewed: null, plan: null, ticket: 0, busy: false };
   const fileInput = el("input", { type: "file", accept: ".json,application/json" });
   const text = el("textarea", { spellcheck: "false", placeholder: "Paste the bundle text, or choose its file above." });
   const target = el("select");
@@ -941,7 +949,7 @@ function openImport() {
   const cancel = el("button", { type: "button", onclick: closeShare }, "Cancel");
   const confirm = el("button", { type: "button", class: "primary" }, "Import");
   const result = el("div", { "aria-live": "polite" });
-  const controls = [fileInput, text, target, preview, confirm];
+  const controls = [fileInput, text, target, preview, confirm, cancel];
   // Any edit voids the preview: the import only ever sends the text and target the user saw previewed.
   const reset = () => { s.ticket++; s.previewed = null; s.plan = null; confirm.hidden = true; clear(result); };
   for (const kind of ["input", "change"]) text.addEventListener(kind, reset);
@@ -983,11 +991,14 @@ function openImport() {
   confirm.addEventListener("click", guard(async () => {
     const previewed = s.previewed;
     if (!previewed || state.share !== s) return;
+    // While the import runs, nothing can close the dialog: the written paths and commit offer show only once.
+    s.busy = true;
     for (const c of controls) c.disabled = true;
     let done;
     try {
       done = await api("/api/share/import", { text: previewed.text, target: previewed.target, replace: !!s.plan.conflicts });
     } catch (e) {
+      s.busy = false;
       for (const c of controls) c.disabled = false;
       if (state.share !== s) return;
       s.previewed = null;
@@ -995,8 +1006,10 @@ function openImport() {
       result.append(shareError(e), el("div", { class: "muted" }, "Click Preview to check the bundle again."));
       return;
     }
+    s.busy = false;
     if (state.share === s) {
       confirm.hidden = true;
+      cancel.disabled = false;
       cancel.textContent = "Close";
       clear(result).append(importDoneBlock(done));
     }
@@ -1174,7 +1187,7 @@ byId("theme-toggle").addEventListener("click", () => {
 });
 window.addEventListener("storage", (e) => { if (e.key === THEME_KEY || e.key === "factory.palette") { applyStoredTheme(); themeLabel(); } });
 byId("import-button").addEventListener("click", () => openImport());
-byId("sharebox").addEventListener("keydown", (e) => { if (e.key === "Escape") closeShare(); });
+byId("sharebox").addEventListener("keydown", (e) => { if (e.key === "Escape" && !state.share?.busy) closeShare(); });
 themeLabel();
 init().catch(() => {});
 </script>
