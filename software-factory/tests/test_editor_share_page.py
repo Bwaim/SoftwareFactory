@@ -51,3 +51,11 @@ def test_escape_cannot_close_the_import_while_it_runs():
     assert 'if (e.key === "Escape" && !state.share?.busy) closeShare();' in PAGE
     assert "const controls = [fileInput, text, target, preview, confirm, cancel];" in PAGE
     assert "s.busy = true;" in PAGE
+
+
+def test_late_export_reply_is_ignored_after_another_share_dialog():
+    assert "state.shareSeq = (state.shareSeq || 0) + 1" in PAGE
+    body = PAGE.split("async function openExport(")[1].split("function previewBlock")[0]
+    assert "const seq = state.shareSeq || 0" in body
+    assert body.count("seq !== (state.shareSeq || 0)") == 2
+    assert body.index("if (seq !== (state.shareSeq || 0)) return;") < body.index("shareFrame(")

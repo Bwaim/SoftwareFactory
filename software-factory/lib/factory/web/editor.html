@@ -835,6 +835,7 @@ const RUN_WARNING = "This code will run on this machine. Read it before importin
 function shareFrame(title) {
   const box = byId("sharebox");
   if (box.hidden) state.shareReturn = document.activeElement;
+  state.shareSeq = (state.shareSeq || 0) + 1;
   state.share = null;
   clear(box).hidden = false;
   const panel = el("div", { class: "sharepanel" }, el("div", { class: "head" }, el("h3", { id: "sharetitle", class: "grow" }, title)));
@@ -844,6 +845,7 @@ function shareFrame(title) {
 function closeShare() {
   const box = byId("sharebox");
   clear(box).hidden = true;
+  state.shareSeq = (state.shareSeq || 0) + 1;
   state.share = null;
   const back = state.shareReturn;
   state.shareReturn = null;
@@ -887,7 +889,14 @@ async function copyBundle(text, status, fallback) {
   }
 }
 async function openExport(kind, id) {
-  const result = await api("/api/share/export", { kind, id });
+  const seq = state.shareSeq || 0;
+  let result;
+  try { result = await api("/api/share/export", { kind, id }); }
+  catch (e) {
+    if (seq !== (state.shareSeq || 0) && byId("error").textContent === e.message) hideError();
+    throw e;
+  }
+  if (seq !== (state.shareSeq || 0)) return;
   const text = JSON.stringify(result.bundle, null, 2) + "\n";
   const panel = shareFrame("Export the " + kind + " " + id);
   for (const w of result.warnings) panel.append(el("div", { class: "problem warning" }, "Warning: " + w));
