@@ -61,6 +61,7 @@ Before any command that changes something, show what it will do and wait for the
   4. Delete only after the user confirms: `factory step delete <id> --level <level> --json`.
   5. If `library_commit` is set, offer the library commit (Library commits below) with its message and paths.
 - **Browse the catalog** (`catalog`): run `factory catalog list --json`. Show each item with its kind, category, description, status and missing requires. To install, ask generic or local, run `factory catalog install <id> --generic|--local --dry-run --json`, show the files, missing steps and any difference, then install after approval with `--with-steps` when the user accepts the missing steps, and `--replace` when the user approved a difference. For a generic install, offer the library commit.
+- **Share a pipeline or step** (`share`): to export, run `factory export pipeline|step <id> --out <id>.factory.json`. To import a bundle, first run `factory import <file> --dry-run`. Show the user every script and every `runs_shell` step, with the warning "This code will run on this machine. Read it before importing.", and every difference. Run `factory import <file>` (add `--generic` for the library, `--replace` for an approved difference) only after the user approves. For a generic import, offer the library commit.
 - **Add a backlog entry** (`backlog-add`): follow the built-in step `backlog-add`.
 - **Remove a backlog entry** (`backlog-remove`): follow the built-in step `backlog-remove`.
 - **Open dashboard** (`dashboard`): run `factory dashboard`. Show the URL it prints.
