@@ -232,6 +232,10 @@ def parse(text):
             raise FactoryError(f"{path}: the role must be `pipeline`, `step` or `script`.")
         if not isinstance(body, str):
             raise FactoryError(f"{path}: the file has no text.")
+        try:
+            body.encode("utf-8")
+        except UnicodeEncodeError:
+            raise FactoryError(f"{path}: the file text is not valid UTF-8.")
         executable = entry.get("executable", False)
         if not isinstance(executable, bool):
             raise FactoryError(f"{path}: `executable` must be true or false.")

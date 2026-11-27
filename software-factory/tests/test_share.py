@@ -241,3 +241,11 @@ def test_parse_accepts_crlf_step():
     parsed = parse_of(mk(files=[f, script("r.sh")]))
     assert "\r\n" in parsed.files[0]["text"]
     assert parsed.steps["a"][0]["id"] == "a" and "\r" not in parsed.steps["a"][1]
+
+
+def test_parse_rejects_lone_surrogate_in_text():
+    raw = share.bundle_text(mk(files=[step_file("a", 'sh "$FACTORY_STEP_DIR/r.sh"\n'), script("r.sh")]))
+    raw = raw.replace('"text": "x\\n"', '"text": "echo \\ud800\\n"')
+    assert "\\ud800" in raw
+    with pytest.raises(FactoryError, match="steps/r.sh"):
+        share.parse(raw)
