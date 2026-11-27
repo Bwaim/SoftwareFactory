@@ -1,15 +1,33 @@
 import json
 import re
+from dataclasses import dataclass
+
+import yaml
 
 from . import step_delete
 from .errors import FactoryError
-from .registry import Registry, normalize_entry
+from .registry import Registry, is_valid_id, normalize_entry, parse_step_text
+from .step_format import validate
 
 FORMAT = "software-factory-bundle"
 VERSION = 1
 MAX_BYTES = 2 * 1024 * 1024
 BUILTIN_REFUSAL = "Built-in items cannot be exported. Everyone already has them."
 SCRIPT_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
+STEP_PATH_RE = re.compile(r"steps/([a-z][a-z0-9_-]*)\.md")
+PIPELINE_PATH_RE = re.compile(r"pipelines/([a-z][a-z0-9_-]*)\.yaml")
+SCRIPT_PATH_RE = re.compile(r"steps/([A-Za-z0-9._-]+)")
+FENCE_RE = re.compile(r"```[A-Za-z0-9_-]*[ \t]*\n?(.*?)\n?```", re.S)
+ROLES = ("pipeline", "step", "script")
+
+
+@dataclass
+class Parsed:
+    kind: str
+    id: str
+    files: list
+    steps: dict
+    pipeline: dict | None
 
 
 def script_name_ok(name):
@@ -118,3 +136,131 @@ def export(ctx, kind, item_id):
     if size > MAX_BYTES:
         raise FactoryError(f"The bundle is {size} bytes, over the {MAX_BYTES} byte limit.")
     return {"bundle": bundle, "filename": f"{item_id}.factory.json", "warnings": warnings}
+
+
+def too_big(size):
+    return FactoryError(f"The bundle is {size} bytes, over the {MAX_BYTES} byte limit.")
+
+
+def check_step(path, sid, text):
+    normalized = text.replace("\r\n", "\n")
+    try:
+        manifest, body = parse_step_text(normalized, path)
+        errors, _ = validate(manifest, body)
+    except FactoryError:
+        raise
+    except Exception as e:
+        raise FactoryError(f"{path}: the step file is not valid: {e}")
+    if errors:
+        raise FactoryError(f"{path}: {errors[0]}")
+    if manifest.get("id") != sid:
+        raise FactoryError(f"{path}: the step id `{manifest.get('id')}` must equal the file name `{sid}`.")
+    return manifest, body
+
+
+def check_pipeline(path, pid, text):
+    try:
+        data = yaml.safe_load(text.replace("\r\n", "\n"))
+    except Exception as e:
+        raise FactoryError(f"{path}: invalid YAML: {e}")
+    if not isinstance(data, dict):
+        raise FactoryError(f"{path}: the pipeline must be a YAML mapping.")
+    found = data.get("id") or pid
+    if found != pid:
+        raise FactoryError(f"{path}: the pipeline id `{found}` must equal the file name `{pid}`.")
+    return {**data, "id": pid}
+
+
+def classify(path, role):
+    """Return (item id or script name) when the path fits the role."""
+    if role == "script":
+        m = SCRIPT_PATH_RE.fullmatch(path)
+        if not m or not script_name_ok(m.group(1)):
+            raise FactoryError(f"{path}: this is not an allowed script path. Use `steps/<name>` without `..`, a leading `.` or an `.md` ending.")
+        return m.group(1)
+    regex = STEP_PATH_RE if role == "step" else PIPELINE_PATH_RE
+    m = regex.fullmatch(path)
+    if not m or not is_valid_id(m.group(1)):
+        want = "steps/<id>.md" if role == "step" else "pipelines/<id>.yaml"
+        raise FactoryError(f"{path}: a {role} file must be at `{want}`.")
+    return m.group(1)
+
+
+def parse(text):
+    if not isinstance(text, str):
+        raise FactoryError("The bundle is not valid JSON.")
+    text = text.strip()
+    m = FENCE_RE.fullmatch(text)
+    if m:
+        text = m.group(1).strip()
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeError:
+        raise FactoryError("The bundle is not valid UTF-8 text.")
+    if size > MAX_BYTES:
+        raise too_big(size)
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        raise FactoryError("The bundle is not valid JSON.")
+    if not isinstance(data, dict) or data.get("format") != FORMAT:
+        raise FactoryError("This is not a Software Factory bundle.")
+    version = data.get("version")
+    if isinstance(version, bool) or not isinstance(version, int):
+        raise FactoryError("The bundle version is not supported.")
+    if version > VERSION:
+        raise FactoryError("The bundle was made by a newer Software Factory; update first.")
+    if version != VERSION:
+        raise FactoryError("The bundle version is not supported.")
+    kind = data.get("kind")
+    if kind not in ("pipeline", "step"):
+        raise FactoryError("The bundle kind must be `pipeline` or `step`.")
+    main_id = data.get("id")
+    if not isinstance(main_id, str):
+        raise FactoryError("The bundle has no id.")
+    raw = data.get("files")
+    if not isinstance(raw, list) or not raw:
+        raise FactoryError("The bundle has no files.")
+    files, steps, pipelines, scripts, seen = [], {}, {}, [], set()
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise FactoryError("Every bundle file must be an object with `path`, `role` and `text`.")
+        path, role, body = entry.get("path"), entry.get("role"), entry.get("text")
+        if not isinstance(path, str) or not path:
+            raise FactoryError("A bundle file has no path.")
+        if role not in ROLES:
+            raise FactoryError(f"{path}: the role must be `pipeline`, `step` or `script`.")
+        if not isinstance(body, str):
+            raise FactoryError(f"{path}: the file has no text.")
+        executable = entry.get("executable", False)
+        if not isinstance(executable, bool):
+            raise FactoryError(f"{path}: `executable` must be true or false.")
+        if path in seen:
+            raise FactoryError(f"{path}: the path appears twice in the bundle.")
+        seen.add(path)
+        item = classify(path, role)
+        if role == "step":
+            steps[item] = check_step(path, item, body)
+        elif role == "pipeline":
+            pipelines[item] = check_pipeline(path, item, body)
+        else:
+            scripts.append((path, item))
+        files.append({"path": path, "role": role, "text": body, "executable": executable})
+    first = files[0]
+    if first["role"] != kind:
+        raise FactoryError(f"{first['path']}: the first file must be the {kind}.")
+    first_id = classify(first["path"], first["role"])
+    if first_id != main_id:
+        raise FactoryError(f"{first['path']}: the first file must have the id `{main_id}`.")
+    if kind == "pipeline" and len(pipelines) != 1:
+        raise FactoryError("A pipeline bundle must contain exactly one pipeline file.")
+    if kind == "step" and pipelines:
+        raise FactoryError("A step bundle cannot contain a pipeline file.")
+    referenced = set()
+    for manifest, body in steps.values():
+        referenced.update(step_delete.referenced_names(manifest, body))
+    for path, name in scripts:
+        if name not in referenced:
+            raise FactoryError(f"{path}: no step in the bundle references this script.")
+    pipeline = pipelines[main_id] if kind == "pipeline" else None
+    return Parsed(kind, main_id, files, steps, pipeline)
