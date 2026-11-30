@@ -45,3 +45,15 @@ def test_write_non_executable_respects_umask(tmp_path):
         assert os.stat(dest).st_mode & 0o777 == 0o644
     finally:
         os.umask(old)
+
+
+def test_mode_change_counts_as_different_and_is_written(tmp_path):
+    dest = tmp_path / "run.sh"
+    dest.write_text("#!/bin/sh\n")
+    dest.chmod(0o644)
+    item = Item(dest, "#!/bin/sh\n", "steps/run.sh", True)
+    assert install_files.status(item) == "different"
+    assert "becomes executable" in install_files.diff(item)
+    assert install_files.write([item], skip_same=True) == [str(dest)]
+    assert os.stat(dest).st_mode & 0o100
+    assert install_files.status(item) == "same"

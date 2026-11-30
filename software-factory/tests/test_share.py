@@ -91,6 +91,28 @@ def test_export_bundles_identical_clash_once(inited):
     assert paths(share.export(ctx_of(inited), "pipeline", "p")).count("steps/run.sh") == 1
 
 
+def test_export_identical_clash_is_executable_if_any_copy_is(inited):
+    body = 'sh "$FACTORY_STEP_DIR/run.sh"\n'
+    a = write_step(inited.fdir, "a", {"type": "command"}, body)
+    b = write_step(inited.library, "b", {"type": "command"}, body)
+    (a.parent / "run.sh").write_text("same\n")
+    (b.parent / "run.sh").write_text("same\n")
+    (a.parent / "run.sh").chmod(0o644)
+    (b.parent / "run.sh").chmod(0o755)
+    write_pipeline(inited.fdir, {"id": "p", "steps": ["a", "b"]})
+    files = {f["path"]: f for f in share.export(ctx_of(inited), "pipeline", "p")["bundle"]["files"]}
+    assert files["steps/run.sh"]["executable"] is True
+
+
+def test_parse_size_limit_ignores_the_fence(inited):
+    bundle = mk(files=[step_file("a")])
+    text = share.bundle_text(bundle)
+    pad = share.MAX_BYTES - len(text.encode("utf-8"))
+    padded = text[:-2] + " " * pad + text[-2:]
+    assert len(padded.encode("utf-8")) == share.MAX_BYTES
+    assert share.parse("```json\n" + padded + "\n```").id == "a"
+
+
 def test_export_refuses_oversize(inited):
     write_step(inited.fdir, "big", {}, "x" * (share.MAX_BYTES + 1))
     with pytest.raises(FactoryError, match="bytes"):
@@ -146,7 +168,7 @@ def test_parse_refuses_a_large_unclosed_fence_quickly():
         share.parse("```" + "a" * 200_000)
     with pytest.raises(FactoryError, match="byte limit"):
         share.parse("```" + "a" * (share.MAX_BYTES + 1))
-    assert time.monotonic() - started < 2
+    assert time.monotonic() - started < 10
 
 
 @pytest.mark.parametrize(

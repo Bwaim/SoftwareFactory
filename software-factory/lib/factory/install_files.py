@@ -24,14 +24,25 @@ def _umask():
     return mask
 
 
+def _mode_differs(item):
+    return bool(item.dest.stat().st_mode & 0o100) != item.executable
+
+
 def status(item):
     if not item.dest.exists():
         return "new"
-    return "same" if item.dest.read_bytes() == item.text.encode("utf-8") else "different"
+    if item.dest.read_bytes() != item.text.encode("utf-8") or _mode_differs(item):
+        return "different"
+    return "same"
 
 
 def diff(item):
-    return "".join(difflib.unified_diff(_disk_text(item).splitlines(True), item.text.splitlines(True),
+    if _mode_differs(item):
+        change = "becomes executable" if item.executable else "is no longer executable"
+        note = f"Mode: {item.dest} {change}.\n"
+    else:
+        note = ""
+    return note + "".join(difflib.unified_diff(_disk_text(item).splitlines(True), item.text.splitlines(True),
                                         fromfile=str(item.dest), tofile=item.label))
 
 

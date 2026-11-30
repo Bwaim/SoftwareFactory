@@ -123,7 +123,7 @@ def collect_scripts(reg, steps, warnings):
             continue
         folded.add(name.casefold())
         file = {"path": f"steps/{name}", "role": "script", "text": text}
-        file["executable"] = bool(first["path"].stat().st_mode & 0o100)
+        file["executable"] = any(c["path"].stat().st_mode & 0o100 for c in copies)
         files.append(file)
     return files
 
@@ -236,14 +236,13 @@ def parse(text):
         raise FactoryError("The bundle is not valid JSON.")
     if text.startswith("\ufeff"):
         text = text[1:]
-    text = text.strip()
+    text = unfence(text.strip())
     try:
         size = len(text.encode("utf-8"))
     except UnicodeError:
         raise FactoryError("The bundle is not valid UTF-8 text.")
     if size > MAX_BYTES:
         raise too_big(size)
-    text = unfence(text)
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
