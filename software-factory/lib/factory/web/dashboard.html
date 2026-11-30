@@ -45,13 +45,13 @@ header nav { display: flex; gap: 4px; align-self: stretch; align-items: flex-end
 #ws-picker > summary { gap: 8px; max-width: 320px; letter-spacing: normal; }
 #ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #ws-picker .ws-panel { z-index: 16; width: 280px; max-width: min(calc(100vw - 32px), var(--ws-room, 280px)); max-height: calc(100vh - var(--ws-top, 120px) - 16px); display: flex; flex-direction: column; }
-#ws-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+#ws-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px; }
 #ws-picker .ws-add { flex: none; width: 100%; justify-content: flex-start; margin-top: 4px; border-top: 1px solid var(--panel-line); border-radius: 0 0 8px 8px; }
 .ws { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 12px; }
 .ws.on { background: var(--raised); }
 .ws .name { flex: 1; min-width: 0; justify-content: flex-start; text-align: left; border-color: transparent; background: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; line-height: 36px; }
 .ws input { flex: 1; min-width: 0; }
-.ws .warn { color: var(--err); font-weight: 700; }
+.ws .warn, #ws-button .warn { color: var(--err); font-weight: 700; }
 .ws .more > summary { min-height: 28px; min-width: 28px; padding: 0 6px; }
 #ws-list .more .menu { position: fixed; z-index: 17; }
 .count.badge { background: var(--accent); color: var(--accent-fg); }
@@ -272,6 +272,10 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
 .facts code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .facts details summary { cursor: pointer; color: var(--link); font-weight: 600; }
 .facts details pre { margin: 6px 0 0; font-size: 12px; }
+@media (max-width: 1200px) {
+  .brand .tagline { display: none; }
+  #ws-button .ws-current { max-width: 160px; }
+}
 @media (max-width: 900px) {
   #detail { position: fixed; top: 0; right: 0; bottom: 0; z-index: 15; height: auto; }
   #detail[data-open="1"] { left: 0; border-left: 0; }
@@ -316,7 +320,7 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
     </div>
   </div>
   <details id="ws-picker" class="more">
-    <summary id="ws-button"></summary>
+    <summary id="ws-button" aria-label="Choose a workspace"><span class="ws-current">Workspaces</span><span aria-hidden="true">▾</span></summary>
     <div class="menu ws-panel" role="group" aria-label="Workspaces">
       <div id="ws-list"></div>
       <button type="button" class="ws-add" id="ws-add">+ Add a workspace</button>
@@ -717,6 +721,7 @@ function renameField(ws) {
     state.lastKey = null;
     await refresh(true);
     renderWorkspacePicker(true);
+    if (byId("ws-picker").open) placeWorkspacePanel();
     focusWorkspaceName(ws.id);
   });
   input.addEventListener("blur", () => { if (state.renaming === ws.id) { state.renaming = null; renderWorkspacePicker(true); } });
@@ -724,7 +729,7 @@ function renameField(ws) {
 }
 function workspaceRow(ws) {
   const row = el("div", { class: "ws" + (ws.id === state.ws ? " on" : ""), "aria-current": ws.id === state.ws ? "true" : null });
-  row.append(state.renaming === ws.id ? renameField(ws) : el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, onclick: () => { closePicker(); selectWorkspace(ws.id); } }, ws.name));
+  row.append(state.renaming === ws.id ? renameField(ws) : el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null, onclick: () => { closePicker(); byId("ws-button").focus(); selectWorkspace(ws.id); } }, ws.name));
   if (ws.needs_you > 0) row.append(el("span", { class: "count badge", title: "Needs you" }, ws.needs_you));
   if (ws.error) row.append(el("span", { class: "warn", title: ws.error, "aria-label": "Workspace error" }, "⚠"));
   row.append(workspaceMenu(ws));
@@ -733,14 +738,14 @@ function workspaceRow(ws) {
 function othersNeedingYou() { return state.workspaces.filter((w) => w.id !== state.ws).reduce((n, w) => n + (w.needs_you || 0), 0); }
 function renderWorkspaceButton() {
   const ws = currentWorkspace();
-  const button = byId("ws-button");
-  clear(button).append(el("span", { class: "ws-current" }, ws ? ws.name : "No workspace"));
-  if (ws && ws.error) button.append(el("span", { class: "warn", title: ws.error }, "⚠"));
+  const summary = byId("ws-button");
+  clear(summary).append(el("span", { class: "ws-current" }, ws ? ws.name : "No workspace"));
+  if (ws && ws.error) summary.append(el("span", { class: "warn", title: ws.error }, "⚠"));
   const others = othersNeedingYou();
-  if (others > 0) button.append(el("span", { class: "count badge", title: "Needs you in other workspaces" }, others));
-  button.append(el("span", { "aria-hidden": "true" }, "▾"));
-  button.setAttribute("aria-label", ws ? `Workspace: ${ws.name}. Choose a workspace` : "No workspace. Choose a workspace");
-  if (ws) button.title = `${ws.name}\n${ws.path}`; else button.removeAttribute("title");
+  if (others > 0) summary.append(el("span", { class: "count badge", title: "Needs you in other workspaces" }, others));
+  summary.append(el("span", { "aria-hidden": "true" }, "▾"));
+  summary.setAttribute("aria-label", ws ? `Workspace: ${ws.name}` + (ws.error ? ", has an error" : "") + (others > 0 ? `, ${others} tasks need you in other workspaces` : "") + ". Choose a workspace" : "No workspace. Choose a workspace");
+  if (ws) summary.title = `${ws.name}\n${ws.path}`; else summary.removeAttribute("title");
 }
 function renderWorkspacePicker(force) {
   if (!force && (menuOpen() || state.renaming)) return;

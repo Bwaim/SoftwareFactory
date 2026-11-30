@@ -106,6 +106,11 @@ def test_workspace_picker_and_routes():
     assert 'aria-current": ws.id === state.ws ? "true" : null' in PAGE
 
 
+def func_src(name):
+    start = PAGE.index(f"function {name}(")
+    return PAGE[start:PAGE.index("\n}\n", start)]
+
+
 def header_html():
     return PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
 
@@ -123,7 +128,8 @@ def test_workspace_picker_sits_in_the_header_before_the_views():
 
 def test_workspace_button_labels():
     assert "function renderWorkspaceButton()" in PAGE and "function othersNeedingYou()" in PAGE
-    assert "`Workspace: ${ws.name}. Choose a workspace`" in PAGE
+    fn = func_src("renderWorkspaceButton")
+    assert '`Workspace: ${ws.name}` + (ws.error ? ", has an error" : "") + (others > 0 ? `, ${others} tasks need you in other workspaces` : "") + ". Choose a workspace"' in fn
     assert '"No workspace. Choose a workspace"' in PAGE
     assert "renderWorkspaceButton();" in PAGE[PAGE.index("function render() {"):PAGE.index("function mainView()")]
 
@@ -134,7 +140,7 @@ def test_workspace_button_truncates_long_names():
 
 def test_workspace_list_scrolls_and_add_stays_visible():
     assert "#ws-picker .ws-panel { z-index: 16; width: 280px; max-width: min(calc(100vw - 32px), var(--ws-room, 280px)); max-height: calc(100vh - var(--ws-top, 120px) - 16px); display: flex; flex-direction: column; }" in PAGE
-    assert "#ws-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }" in PAGE
+    assert "#ws-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px; }" in PAGE
     assert "#ws-picker .ws-add { flex: none;" in PAGE
 
 
@@ -329,3 +335,26 @@ def test_rename_end_returns_focus_to_the_row():
     blur = rename[rename.index('addEventListener("blur"'):]
     assert "focusWorkspaceName" not in blur
     assert "CSS.escape" in PAGE[PAGE.index("function focusWorkspaceName("):][:300]
+
+
+def test_final_fixes_header_media_query():
+    start = PAGE.index("@media (max-width: 1200px) {")
+    block = PAGE[start:PAGE.index("\n}\n", start)]
+    assert ".brand .tagline { display: none; }" in block
+    assert "#ws-button .ws-current { max-width: 160px; }" in block
+    assert start < PAGE.index("@media (max-width: 900px) {")
+
+
+def test_final_fixes_picker_focus_and_aria():
+    assert 'closePicker(); byId("ws-button").focus(); selectWorkspace(ws.id);' in func_src("workspaceRow")
+    assert 'el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null,' in func_src("workspaceRow")
+    assert ".ws .warn, #ws-button .warn { color: var(--err); font-weight: 700; }" in PAGE
+    assert "const summary = byId" in func_src("renderWorkspaceButton")
+    assert "const button =" not in func_src("renderWorkspaceButton")
+
+
+def test_final_fixes_initial_button_and_replace_after_rename():
+    assert '<summary id="ws-button" aria-label="Choose a workspace"><span class="ws-current">Workspaces</span><span aria-hidden="true">▾</span></summary>' in PAGE
+    fn = func_src("renameField")
+    assert 'if (byId("ws-picker").open) placeWorkspacePanel();' in fn
+    assert fn.index("renderWorkspacePicker(true);\n    if (byId") < fn.index("focusWorkspaceName(ws.id);\n  });\n  input.addEventListener(\"blur\"")
