@@ -237,3 +237,39 @@ def test_update_banner_calls():
 def test_update_confirm_is_not_a_browser_dialog():
     block = PAGE.split("function checkUpdate")[1].split("\nfunction ")[0]
     assert "confirm(" not in block and "alert(" not in block
+
+
+def test_menus_close_from_the_event_path():
+    assert "function closeMenus(keep = [])" in PAGE
+    assert "e.composedPath()" in PAGE
+    assert 'e.target.closest && e.target.closest("details.more")' not in PAGE
+
+
+def test_escape_closes_the_innermost_menu_first():
+    assert "function innermostOpenMenu()" in PAGE
+    handler = PAGE[PAGE.index("function innermostOpenMenu()"):PAGE.index("function render() {")]
+    assert 'document.addEventListener("keydown"' in handler and "innermostOpenMenu()" in handler.split('document.addEventListener("keydown"')[1]
+
+
+def test_choosing_in_the_picker_closes_it():
+    row = PAGE[PAGE.index("function workspaceRow("):PAGE.index("function renderWorkspacePicker(")]
+    assert "closePicker();" in row
+    menu = PAGE[PAGE.index("function workspaceMenu("):PAGE.index("function renameField(")]
+    assert menu.count("closePicker();") == 2  # Settings and Delete; Rename keeps the picker open
+
+
+def test_rename_end_rerenders_the_open_picker():
+    rename = PAGE[PAGE.index("function renameField("):PAGE.index("function workspaceRow(")]
+    assert "await refresh(true);\n    renderWorkspacePicker(true);" in rename
+    assert rename.count("renderWorkspacePicker(true)") == 3  # Enter, Escape, blur
+
+
+def test_closing_the_picker_renders_what_a_poll_skipped():
+    assert "staleGen: null" in PAGE
+    assert "if (!force && menuOpen()) { state.staleGen = state.generation; return; }" in PAGE
+    assert "state.staleGen = null;" in PAGE[PAGE.index("function render() {"):PAGE.index("function mainView()")]
+    toggle = PAGE[PAGE.index('byId("ws-picker").addEventListener("toggle"'):]
+    toggle = toggle[:toggle.index("\n});")]
+    assert "state.renaming = null;" in toggle
+    assert "if (state.staleGen === state.generation && !menuOpen()) render();" in toggle
+    assert "renderWorkspaceButton();" in toggle and "renderWorkspacePicker(true);" in toggle

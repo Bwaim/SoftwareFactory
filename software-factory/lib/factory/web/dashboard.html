@@ -385,7 +385,7 @@ const HIDDEN_PREFIX = "factory.hiddenColumns.";
 const WORKSPACE_KEY = "factory.workspace";
 const GLOBAL_API = /^\/api\/(ping|shutdown|jobs\/|workspaces|host|server-settings|update)/;
 const ADAPTER_BUTTONS = "Needs the terminal adapter. See the banner.";
-const state = { generation: 0, view: "tasks", ws: new URLSearchParams(location.search).get("ws"), workspaces: [], renaming: null, info: emptyInfo(), tasks: [], backlog: [], hidden: loadHidden(new URLSearchParams(location.search).get("ws")), pausing: new Set(), checking: new Set(), deliveryErrors: new Map(), dragging: false, dragId: null, lastKey: null, modalStart: new WeakMap(), pollFailed: false, removed: new Set(), detail: null, panel: { details: loadFlag(DETAILS_KEY, true) } };
+const state = { generation: 0, view: "tasks", ws: new URLSearchParams(location.search).get("ws"), workspaces: [], renaming: null, staleGen: null, info: emptyInfo(), tasks: [], backlog: [], hidden: loadHidden(new URLSearchParams(location.search).get("ws")), pausing: new Set(), checking: new Set(), deliveryErrors: new Map(), dragging: false, dragId: null, lastKey: null, modalStart: new WeakMap(), pollFailed: false, removed: new Set(), detail: null, panel: { details: loadFlag(DETAILS_KEY, true) } };
 const byId = (id) => document.getElementById(id);
 function tellApp(msg) { window.webkit?.messageHandlers?.captn?.postMessage(msg); }
 function emptyInfo() { return { columns: [], ticket_url: "", adapter: { ok: true, message: "" }, capabilities: [] }; }
@@ -622,7 +622,8 @@ async function refresh(force) {
     updateTitle();
     const reselected = ensureSelection();
     if (!reselected && state.detail && force) loadDetail();
-    if ((!changed && !reselected) || modalOpen() || state.dragging || (!force && menuOpen())) return;
+    if ((!changed && !reselected) || modalOpen() || state.dragging) return;
+    if (!force && menuOpen()) { state.staleGen = state.generation; return; }
   } catch (e) { if (!e.stale) serverUnreachable(); return; }
   render();
 }
@@ -633,16 +634,21 @@ function updateTitle() {
   document.title = n ? `(${n}) ${PAGE_TITLE}` : PAGE_TITLE;
 }
 function menuOpen() { return !!document.querySelector("details.more[open]"); }
-function closeMenus(except) { for (const d of document.querySelectorAll("details.more[open]")) if (d !== except) d.open = false; }
-document.addEventListener("click", (e) => closeMenus(e.target.closest && e.target.closest("details.more")));
+function closeMenus(keep = []) { for (const d of document.querySelectorAll("details.more[open]")) if (!keep.includes(d)) d.open = false; }
+document.addEventListener("click", (e) => closeMenus(e.composedPath().filter((n) => n instanceof Element && n.matches("details.more"))));
+function innermostOpenMenu() {
+  const open = document.querySelectorAll("details.more[open]");
+  return open.length ? open[open.length - 1] : null;
+}
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || modalOpen() || !menuOpen()) return;
   e.preventDefault();
-  const open = document.querySelector("details.more[open]");
-  closeMenus();
-  open.querySelector("summary").focus();
+  const menu = innermostOpenMenu();
+  menu.open = false;
+  menu.querySelector("summary").focus();
 });
 function render() {
+  state.staleGen = null;
   updateTitle();
   const banner = byId("banner");
   banner.hidden = !adapterDown();
@@ -678,7 +684,7 @@ function closeOnClick(menu) {
   for (const b of menu.querySelectorAll("button")) b.addEventListener("click", () => { const d = b.closest("details"); if (d) d.open = false; });
 }
 function workspaceMenu(ws) {
-  const menu = el("div", { class: "menu" }, button("Settings", async () => { await selectWorkspace(ws.id); await openSettings(ws); }), button("Rename", () => startRename(ws)), button("Delete", () => openDeleteWorkspace(ws), { cls: "danger" }));
+  const menu = el("div", { class: "menu" }, button("Settings", async () => { closePicker(); await selectWorkspace(ws.id); await openSettings(ws); }), button("Rename", () => startRename(ws)), button("Delete", () => { closePicker(); openDeleteWorkspace(ws); }, { cls: "danger" }));
   closeOnClick(menu);
   return el("details", { class: "more" }, el("summary", { "aria-label": `More actions for ${ws.name}`, title: "More actions" }, "⋯"), menu);
 }
@@ -693,13 +699,14 @@ function renameField(ws) {
     if (name && name !== ws.name) { try { await api(`/api/workspaces/${encodeURIComponent(ws.id)}/rename`, { name }); } catch (err) {} }
     state.lastKey = null;
     await refresh(true);
+    renderWorkspacePicker(true);
   });
   input.addEventListener("blur", () => { if (state.renaming === ws.id) { state.renaming = null; renderWorkspacePicker(true); } });
   return input;
 }
 function workspaceRow(ws) {
   const row = el("div", { class: "ws" + (ws.id === state.ws ? " on" : ""), "aria-current": ws.id === state.ws ? "true" : null });
-  row.append(state.renaming === ws.id ? renameField(ws) : el("button", { class: "name", type: "button", title: ws.path, onclick: () => selectWorkspace(ws.id) }, ws.name));
+  row.append(state.renaming === ws.id ? renameField(ws) : el("button", { class: "name", type: "button", title: ws.path, onclick: () => { closePicker(); selectWorkspace(ws.id); } }, ws.name));
   if (ws.needs_you > 0) row.append(el("span", { class: "count badge", title: "Needs you" }, ws.needs_you));
   if (ws.error) row.append(el("span", { class: "warn", title: ws.error, "aria-label": "Workspace error" }, "⚠"));
   row.append(workspaceMenu(ws));
@@ -723,6 +730,12 @@ function renderWorkspacePicker(force) {
   for (const ws of state.workspaces) list.append(workspaceRow(ws));
 }
 function closePicker() { byId("ws-picker").open = false; }
+byId("ws-picker").addEventListener("toggle", () => {
+  if (byId("ws-picker").open) return; // Task 3: place the panel and row menus here
+  state.renaming = null;
+  if (state.staleGen === state.generation && !menuOpen()) render();
+  else { renderWorkspaceButton(); renderWorkspacePicker(true); }
+});
 function startRename(ws) {
   state.renaming = ws.id;
   renderWorkspacePicker(true);
