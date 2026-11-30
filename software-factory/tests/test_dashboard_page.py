@@ -38,7 +38,6 @@ def test_view_tabs_are_folder_tabs_not_pills():
     header = PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
     assert 'id="tab-tasks"' in header and 'id="tab-backlog"' in header
     # A tab switches the whole page under the header: Backlog hides every side column and names its workspace instead.
-    assert 'byId("lcol-ws").hidden = state.view !== "tasks";' in PAGE
     assert 'byId("detail").hidden = !d || state.view !== "tasks";' in PAGE
     assert "`Backlog of ${ws.name}`" in PAGE
     assert "border-bottom: 0; border-radius: 12px 12px 0 0;" in PAGE
@@ -100,10 +99,49 @@ def test_cancel_button_and_dialog():
     assert "confirm(" not in PAGE
 
 
-def test_workspace_sidebar_and_routes():
-    for text in ['id="sidebar"', "Workspaces", "GLOBAL_API", "/api/w/", "selectWorkspace", "factory.hiddenColumns.", "renderSidebar", "startRename", "openDeleteWorkspace", "openAddWorkspace"]:
+def test_workspace_picker_and_routes():
+    for text in ['id="ws-picker"', "Workspaces", "GLOBAL_API", "/api/w/", "selectWorkspace", "factory.hiddenColumns.", "renderWorkspacePicker", "startRename", "openDeleteWorkspace", "openAddWorkspace"]:
         assert text in PAGE
-    assert "No workspace. Click + to add a factory." in PAGE
+    assert "No workspace. Open the workspace menu at the top left to add a factory." in PAGE
+    assert 'aria-current": ws.id === state.ws ? "true" : null' in PAGE
+
+
+def func_src(name):
+    start = PAGE.index(f"function {name}(")
+    return PAGE[start:PAGE.index("\n}\n", start)]
+
+
+def header_html():
+    return PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
+
+
+def test_workspace_picker_sits_in_the_header_before_the_views():
+    header = header_html()
+    assert '<details id="ws-picker" class="more">' in header
+    assert header.index('class="brand"') < header.index('id="ws-picker"') < header.index('<nav aria-label="Views">')
+    for text in ('id="ws-button"', '<div class="menu ws-panel" role="group" aria-label="Workspaces">', 'id="ws-list"', 'id="ws-add"', "+ Add a workspace"):
+        assert text in header
+    # Shown on every view: nothing hides it per view.
+    assert 'byId("ws-picker").hidden' not in PAGE
+    assert "hides the Workspaces" not in PAGE
+
+
+def test_workspace_button_labels():
+    assert "function renderWorkspaceButton()" in PAGE and "function othersNeedingYou()" in PAGE
+    fn = func_src("renderWorkspaceButton")
+    assert '`Workspace: ${ws.name}` + (ws.error ? ", has an error" : "") + (others > 0 ? `, ${others} tasks need you in other workspaces` : "") + ". Choose a workspace"' in fn
+    assert '"No workspace. Choose a workspace"' in PAGE
+    assert "renderWorkspaceButton();" in PAGE[PAGE.index("function render() {"):PAGE.index("function mainView()")]
+
+
+def test_workspace_button_truncates_long_names():
+    assert "#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }" in PAGE
+
+
+def test_workspace_list_scrolls_and_add_stays_visible():
+    assert "#ws-picker .ws-panel { z-index: 16; width: 280px; max-width: min(calc(100vw - 32px), var(--ws-room, 280px)); max-height: calc(100vh - var(--ws-top, 120px) - 16px); display: flex; flex-direction: column; }" in PAGE
+    assert "#ws-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px; }" in PAGE
+    assert "#ws-picker .ws-add { flex: none;" in PAGE
 
 
 def test_workspace_add_flow_texts():
@@ -205,3 +243,129 @@ def test_update_banner_calls():
 def test_update_confirm_is_not_a_browser_dialog():
     block = PAGE.split("function checkUpdate")[1].split("\nfunction ")[0]
     assert "confirm(" not in block and "alert(" not in block
+
+
+def test_menus_close_from_the_event_path():
+    assert "function closeMenus(keep = [])" in PAGE
+    assert "e.composedPath()" in PAGE
+    assert 'e.target.closest && e.target.closest("details.more")' not in PAGE
+
+
+def test_escape_closes_the_innermost_menu_first():
+    assert "function innermostOpenMenu()" in PAGE
+    handler = PAGE[PAGE.index("function innermostOpenMenu()"):PAGE.index("function render() {")]
+    assert 'document.addEventListener("keydown"' in handler and "innermostOpenMenu()" in handler.split('document.addEventListener("keydown"')[1]
+
+
+def test_choosing_in_the_picker_closes_it():
+    assert "closePicker();" in func_src("workspaceNameButton")
+    menu = PAGE[PAGE.index("function workspaceMenu("):PAGE.index("function renameField(")]
+    assert menu.count("closePicker();") == 2  # Settings and Delete; Rename keeps the picker open
+
+
+def test_rename_end_rerenders_the_open_picker():
+    rename = PAGE[PAGE.index("function renameField("):PAGE.index("function workspaceRow(")]
+    assert "await refresh(true);\n    renderWorkspacePicker(true);" in rename
+    assert rename.count("renderWorkspacePicker(true)") == 2  # Enter, Escape (blur swaps only its own field)
+
+
+def test_closing_the_picker_renders_what_a_poll_skipped():
+    assert "staleGen: null" in PAGE
+    assert "if (!force && menuOpen()) { state.staleGen = state.generation; return; }" in PAGE
+    assert "state.staleGen = null;" in PAGE[PAGE.index("function render() {"):PAGE.index("function mainView()")]
+    toggle = PAGE[PAGE.index('byId("ws-picker").addEventListener("toggle"'):]
+    toggle = toggle[:toggle.index("\n});")]
+    assert "state.renaming = null;" in toggle
+    assert "if (state.staleGen === state.generation && !menuOpen() && !modalOpen()) render();" in toggle
+    assert "renderWorkspaceButton();" in toggle and "renderWorkspacePicker(true);" in toggle
+
+
+def test_row_menus_are_fixed_and_flip_up():
+    assert "function placeRowMenu(details)" in PAGE and "function closeRowMenus()" in PAGE
+    assert "#ws-list .more .menu { position: fixed; z-index: 17; }" in PAGE
+    menu = PAGE[PAGE.index("function workspaceMenu("):PAGE.index("function renameField(")]
+    assert '"toggle"' in menu and "placeRowMenu(" in menu
+
+
+def test_row_menus_close_on_list_scroll():
+    assert 'byId("ws-list").addEventListener("scroll", closeRowMenus' in PAGE
+
+
+def test_page_scroll_closes_the_picker_unless_renaming():
+    assert 'window.addEventListener("scroll", onPageScroll, { passive: true });' in PAGE
+    body = PAGE[PAGE.index("function onPageScroll()"):][:120]
+    assert "if (state.renaming) return;" in body and "closePicker();" in body
+
+
+def test_row_menu_and_panel_use_the_viewport_without_scrollbar():
+    for name in ("function placeRowMenu(", "function placeWorkspacePanel("):
+        body = PAGE[PAGE.index(name):][:700]
+        body = body[:body.index("\n}\n")]
+        assert "innerWidth" not in body.replace("documentElement.clientWidth", "")
+        assert "innerHeight" not in body.replace("documentElement.clientHeight", "")
+        assert "document.documentElement.client" in body
+
+
+def test_resize_replaces_the_panel_when_open():
+    assert "function onPageResize()" in PAGE
+    body = PAGE[PAGE.index("function onPageResize()"):][:200]
+    assert "closeRowMenus();" in body and "placeWorkspacePanel();" in body
+    assert 'window.addEventListener("resize", onPageResize);' in PAGE
+
+
+def test_picker_spans_the_screen_on_phones():
+    phone = PAGE[PAGE.index("@media (max-width: 600px) {"):]
+    phone = phone[:phone.index("\n}")]
+    assert "#ws-picker .ws-panel { position: fixed; top: var(--ws-top, 120px); left: 16px; right: 16px; width: auto; max-width: none; }" in phone
+    assert "function placeWorkspacePanel()" in PAGE
+    assert "--ws-room" in PAGE[PAGE.index("function placeWorkspacePanel()"):][:500]
+
+
+def test_closing_the_picker_does_not_render_under_a_modal():
+    toggle = PAGE[PAGE.index('byId("ws-picker").addEventListener("toggle"'):]
+    toggle = toggle[:toggle.index("\n});")]
+    assert "if (state.staleGen === state.generation && !menuOpen() && !modalOpen()) render();" in toggle
+
+
+def test_rename_end_returns_focus_to_the_row():
+    assert '"data-ws": ws.id' in PAGE
+    rename = PAGE[PAGE.index("function renameField("):PAGE.index("function workspaceRow(")]
+    assert rename.count("focusWorkspaceName(ws.id)") == 2
+    blur = rename[rename.index('addEventListener("blur"'):]
+    assert "focusWorkspaceName" not in blur
+    assert "CSS.escape" in PAGE[PAGE.index("function focusWorkspaceName("):][:300]
+
+
+def test_final_fixes_header_media_query():
+    start = PAGE.index("@media (max-width: 1200px) {")
+    block = PAGE[start:PAGE.index("\n}\n", start)]
+    assert ".brand .tagline { display: none; }" in block
+    assert "#ws-button .ws-current { max-width: 160px; }" in block
+    assert start < PAGE.index("@media (max-width: 900px) {")
+
+
+def test_final_fixes_picker_focus_and_aria():
+    assert 'closePicker(); byId("ws-button").focus(); selectWorkspace(ws.id);' in func_src("workspaceNameButton")
+    assert 'el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null,' in func_src("workspaceNameButton")
+    assert ".ws .warn, #ws-button .warn { color: var(--err); font-weight: 700; }" in PAGE
+    assert "const summary = byId" in func_src("renderWorkspaceButton")
+    assert "const button =" not in func_src("renderWorkspaceButton")
+
+
+def test_final_fixes_initial_button_and_replace_after_rename():
+    assert '<summary id="ws-button" aria-label="Choose a workspace"><span class="ws-current">Workspaces</span><span aria-hidden="true">▾</span></summary>' in PAGE
+    fn = func_src("renameField")
+    assert 'if (byId("ws-picker").open) placeWorkspacePanel();' in fn
+    assert fn.index("renderWorkspacePicker(true);\n    if (byId") < fn.index("focusWorkspaceName(ws.id);\n  });\n  input.addEventListener(\"blur\"")
+
+
+def test_rename_blur_keeps_the_pending_click_target():
+    # A blur from a mousedown on another row must not rebuild #ws-list, or the pressed button is replaced and its click is lost.
+    rename = PAGE[PAGE.index("function renameField("):PAGE.index("function workspaceRow(")]
+    blur = rename[rename.index('addEventListener("blur"'):]
+    blur = blur[:blur.index("\n")]
+    assert "renderWorkspacePicker" not in blur
+    assert "input.replaceWith(workspaceNameButton(ws))" in blur
+    assert "function workspaceNameButton(ws)" in PAGE
+    row = PAGE[PAGE.index("function workspaceRow("):PAGE.index("function renderWorkspacePicker(")]
+    assert "workspaceNameButton(ws)" in row
