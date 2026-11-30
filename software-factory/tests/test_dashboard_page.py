@@ -38,7 +38,6 @@ def test_view_tabs_are_folder_tabs_not_pills():
     header = PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
     assert 'id="tab-tasks"' in header and 'id="tab-backlog"' in header
     # A tab switches the whole page under the header: Backlog hides every side column and names its workspace instead.
-    assert 'byId("lcol-ws").hidden = state.view !== "tasks";' in PAGE
     assert 'byId("detail").hidden = !d || state.view !== "tasks";' in PAGE
     assert "`Backlog of ${ws.name}`" in PAGE
     assert "border-bottom: 0; border-radius: 12px 12px 0 0;" in PAGE
@@ -100,10 +99,43 @@ def test_cancel_button_and_dialog():
     assert "confirm(" not in PAGE
 
 
-def test_workspace_sidebar_and_routes():
-    for text in ['id="sidebar"', "Workspaces", "GLOBAL_API", "/api/w/", "selectWorkspace", "factory.hiddenColumns.", "renderSidebar", "startRename", "openDeleteWorkspace", "openAddWorkspace"]:
+def test_workspace_picker_and_routes():
+    for text in ['id="ws-picker"', "Workspaces", "GLOBAL_API", "/api/w/", "selectWorkspace", "factory.hiddenColumns.", "renderWorkspacePicker", "startRename", "openDeleteWorkspace", "openAddWorkspace"]:
         assert text in PAGE
-    assert "No workspace. Click + to add a factory." in PAGE
+    assert "No workspace. Open the workspace menu at the top left to add a factory." in PAGE
+    assert 'aria-current": ws.id === state.ws ? "true" : null' in PAGE
+
+
+def header_html():
+    return PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
+
+
+def test_workspace_picker_sits_in_the_header_before_the_views():
+    header = header_html()
+    assert '<details id="ws-picker" class="more">' in header
+    assert header.index('class="brand"') < header.index('id="ws-picker"') < header.index('<nav aria-label="Views">')
+    for text in ('id="ws-button"', '<div class="menu ws-panel" role="group" aria-label="Workspaces">', 'id="ws-list"', 'id="ws-add"', "+ Add a workspace"):
+        assert text in header
+    # Shown on every view: nothing hides it per view.
+    assert 'byId("ws-picker").hidden' not in PAGE
+    assert "hides the Workspaces" not in PAGE
+
+
+def test_workspace_button_labels():
+    assert "function renderWorkspaceButton()" in PAGE and "function othersNeedingYou()" in PAGE
+    assert "`Workspace: ${ws.name}. Choose a workspace`" in PAGE
+    assert '"No workspace. Choose a workspace"' in PAGE
+    assert "renderWorkspaceButton();" in PAGE[PAGE.index("function render() {"):PAGE.index("function mainView()")]
+
+
+def test_workspace_button_truncates_long_names():
+    assert "#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }" in PAGE
+
+
+def test_workspace_list_scrolls_and_add_stays_visible():
+    assert "#ws-picker .ws-panel { z-index: 16; width: 280px; max-width: min(calc(100vw - 32px), var(--ws-room, 280px)); max-height: calc(100vh - var(--ws-top, 120px) - 16px); display: flex; flex-direction: column; }" in PAGE
+    assert "#ws-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }" in PAGE
+    assert "#ws-picker .ws-add { flex: none;" in PAGE
 
 
 def test_workspace_add_flow_texts():
