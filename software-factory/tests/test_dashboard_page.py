@@ -121,9 +121,8 @@ def test_workspace_picker_sits_in_the_header_before_the_views():
     assert header.index('class="brand"') < header.index('id="ws-picker"') < header.index('<nav aria-label="Views">')
     for text in ('id="ws-button"', '<div class="menu ws-panel" role="group" aria-label="Workspaces">', 'id="ws-list"', 'id="ws-add"', "+ Add a workspace"):
         assert text in header
-    # Shown on every view: nothing hides it per view.
-    assert 'byId("ws-picker").hidden' not in PAGE
-    assert "hides the Workspaces" not in PAGE
+    # Shown on every view in the button layout: only the layout setting hides it.
+    assert PAGE.count('byId("ws-picker").hidden') == 1
 
 
 def test_workspace_button_labels():
@@ -135,7 +134,7 @@ def test_workspace_button_labels():
 
 
 def test_workspace_button_truncates_long_names():
-    assert "#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }" in PAGE
+    assert "#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; }" in PAGE
 
 
 def test_workspace_list_scrolls_and_add_stays_visible():
@@ -353,7 +352,7 @@ def test_final_fixes_picker_focus_and_aria():
 
 
 def test_final_fixes_initial_button_and_replace_after_rename():
-    assert '<summary id="ws-button" aria-label="Choose a workspace"><span class="ws-current">Workspaces</span><span aria-hidden="true">▾</span></summary>' in PAGE
+    assert '<summary id="ws-button" aria-label="Choose a workspace"><span class="ws-text"><span class="ws-label">Workspace</span><span class="ws-current">Workspaces</span></span><span class="ws-chev" aria-hidden="true">▾</span></summary>' in PAGE
     fn = func_src("renameField")
     assert 'if (byId("ws-picker").open) placeWorkspacePanel();' in fn
     assert fn.index("renderWorkspacePicker(true);\n    if (byId") < fn.index("focusWorkspaceName(ws.id);\n  });\n  input.addEventListener(\"blur\"")
@@ -369,3 +368,106 @@ def test_rename_blur_keeps_the_pending_click_target():
     assert "function workspaceNameButton(ws)" in PAGE
     row = PAGE[PAGE.index("function workspaceRow("):PAGE.index("function renderWorkspacePicker(")]
     assert "workspaceNameButton(ws)" in row
+
+
+def test_workspace_button_is_a_card_between_logo_and_tabs():
+    header = header_html()
+    assert header.index('class="brand"') < header.index('id="ws-picker"') < header.index('<nav aria-label="Views">')
+    # A 52px card with squarer corners, unlike the pill menus and the folder tabs.
+    assert "#ws-picker > summary { gap: 12px; height: 52px; min-width: 200px; max-width: 340px; padding: 0 12px 0 14px; border-radius: 10px; letter-spacing: normal; font-weight: 400; }" in PAGE
+    assert "#ws-button .ws-label { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }" in PAGE
+    assert "#ws-button .ws-chev { align-self: stretch; display: grid; place-items: center; padding-left: 10px; border-left: 1px solid var(--panel-line); font-size: 12px; color: var(--muted); }" in PAGE
+    fn = func_src("renderWorkspaceButton")
+    assert 'el("span", { class: "ws-text" }, el("span", { class: "ws-label" }, "Workspace"), el("span", { class: "ws-current" }, ws ? ws.name : "No workspace"))' in fn
+    assert 'el("span", { class: "ws-chev", "aria-hidden": "true" }, "▾")' in fn
+    assert fn.index('class: "ws-text"') < fn.index("count badge") < fn.index('class: "ws-chev"')
+
+
+def test_workspace_layout_setting_is_stored_with_button_by_default():
+    assert 'const WORKSPACE_LAYOUT_KEY = "factory.workspaceLayout";' in PAGE
+    fn = func_src("workspaceLayout")
+    assert 'try { return localStorage.getItem(WORKSPACE_LAYOUT_KEY) === "column" ? "column" : "button"; } catch (e) { return "button"; }' in fn
+    save = func_src("setWorkspaceLayout")
+    assert "try { localStorage.setItem(WORKSPACE_LAYOUT_KEY, layout); } catch (e) {}" in save
+    for text in ("closePicker();", "renderWorkspacePanel();", "render();", "renderWorkspacePicker(true);"):
+        assert text in save
+
+
+def test_settings_offers_the_workspace_layout():
+    settings = func_src("settingsView")
+    assert settings.index("themePicker(),") < settings.index("workspaceLayoutPicker(),") < settings.index('switchRow("set-dark"')
+    fn = func_src("workspaceLayoutPicker")
+    assert 'el("fieldset", { class: "theme-picker" },' in fn
+    assert 'el("legend", {}, "Workspaces")' in fn
+    assert 'el("p", { class: "muted" }, "How you choose the workspace.")' in fn
+    assert 'type: "radio", name: "ws-layout", value, checked: value === layout, onchange: () => setWorkspaceLayout(value)' in fn
+    for text in ('["button", "Button in the header", "A button next to the logo opens the list of workspaces, on every view."]',
+                 '["column", "Column on the left", "The list stays on the left of the Tasks view. Its tab hides it, and its edge changes its width."]'):
+        assert text in PAGE
+    assert ".ws-layout-options { display: flex; flex-direction: column; gap: 8px; }" in PAGE
+
+
+def test_render_shows_only_the_chosen_workspace_layout():
+    fn = func_src("renderWorkspaceLayout")
+    assert 'byId("ws-picker").hidden = layout !== "button";' in fn
+    assert 'byId("lcol-ws").hidden = layout !== "column" || state.view !== "tasks";' in fn
+    assert "const layout = workspaceLayout();" in fn
+    assert "renderWorkspaceLayout();" in func_src("render")
+    # Also before the first fetch, so the page never shows both, or the wrong one, while it loads.
+    assert 'renderWorkspacePanel();\nrenderWorkspaceLayout();\n' in PAGE
+
+
+def test_one_renderer_fills_the_active_workspace_list():
+    assert 'function workspaceListHost() { return byId(workspaceLayout() === "column" ? "sidebar" : "ws-list"); }' in PAGE
+    fn = func_src("renderWorkspacePicker")
+    assert "if (!force && (menuOpen() || state.renaming)) return;" in fn
+    # The inactive host is cleared, so a row and its data-ws id never exist twice.
+    assert 'clear(byId(column ? "ws-list" : "sidebar"));' in fn
+    assert "const host = clear(workspaceListHost());" in fn
+    assert "for (const ws of state.workspaces) host.append(workspaceRow(ws));" in fn
+    assert "renderSidebar" not in PAGE
+    for name in ("startRename", "focusWorkspaceName"):
+        body = func_src(name)
+        assert "workspaceListHost().querySelector(" in body
+        assert 'byId("ws-list")' not in body
+
+
+def test_workspace_column_has_the_old_side_head():
+    fn = func_src("renderWorkspacePicker")
+    assert 'if (column) host.append(el("div", { class: "side-head" }, el("h2", {}, "Workspaces"), el("button", { type: "button", class: "add", "aria-label": "Add a workspace", title: "Add a workspace", onclick: () => openAddWorkspace().catch(() => {}) }, "+")));' in fn
+    for text in ("#sidebar .side-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 8px; }",
+                 "#sidebar .add { min-height: 28px; min-width: 28px; padding: 0; font-size: 16px; }",
+                 "#sidebar { flex: 0 0 var(--ws-w, 220px); width: var(--ws-w, 220px);",
+                 "#sidebar[hidden] + .resizer { display: none; }",
+                 "#lcol-ws { flex: none; display: flex; min-height: 0; }"):
+        assert text in PAGE
+
+
+def test_workspace_column_markup_sits_before_the_board():
+    layout = PAGE[PAGE.index('<div class="layout">'):PAGE.index('<div class="workspace">')]
+    for text in ('<div id="lcol-ws">', '<div id="ws-pane">', '<aside id="sidebar" aria-label="Workspaces"></aside>',
+                 '<div class="resizer" id="resize-ws" role="separator" aria-orientation="vertical" aria-label="Resize the workspaces" tabindex="0"></div>',
+                 '<button type="button" class="rail-tab" id="ws-tab" aria-controls="sidebar" aria-expanded="true"><span class="label">Workspaces</span><span class="chev" aria-hidden="true">◂</span></button>'):
+        assert text in layout
+
+
+def test_workspace_column_stacks_above_the_board_on_phones():
+    phone = PAGE[PAGE.index("@media (max-width: 600px) {"):]
+    phone = phone[:phone.index("\n}")]
+    for text in ("#lcol-ws { flex-direction: column; }", "#lcol-ws #ws-tab { display: none; }", "#ws-pane { width: 100%; }", "#ws-pane #sidebar { flex: 1; }",
+                 "#sidebar, #sidebar[hidden] { display: flex !important; flex: none; width: auto; border-right: 0; border-bottom: 1px solid var(--panel-line); }"):
+        assert text in phone
+
+
+def test_row_menus_in_the_column_keep_the_old_placement():
+    assert "#sidebar .ws .more .menu { left: auto; right: 0; }" in PAGE
+    assert "#ws-list .more .menu { position: fixed; z-index: 17; }" in PAGE
+    fn = func_src("placeRowMenu")
+    assert fn.startswith('function placeRowMenu(details) {\n  if (!details.closest("#ws-list")) return;')
+
+
+def test_empty_state_names_the_way_to_add_in_each_layout():
+    fn = func_src("mainView")
+    assert '"No workspace. Click + to add a factory."' in fn
+    assert '"No workspace. Open the workspace menu at the top left to add a factory."' in fn
+    assert 'workspaceLayout() === "column"' in fn

@@ -23,7 +23,7 @@ body { margin: 0; font: 14px/1.45 var(--font); background: var(--bg); color: var
 header { background: var(--top); border-bottom: 1px solid var(--panel-line); padding: 12px 24px; display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
 header .grow { flex: 1; }
 /* The view tabs sit on the header's bottom edge: 13px = its bottom padding and border, so the current tab covers the border and opens into the page
-   like a folder. Each view fills the whole page under the header: Backlog and Settings hide the Details and Terminal columns. */
+   like a folder. Each view fills the whole page under the header: Backlog and Settings hide the Workspaces, Details and Terminal columns. */
 header nav { display: flex; gap: 4px; align-self: stretch; align-items: flex-end; margin-bottom: -13px; }
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand svg { width: 48px; height: 48px; flex: none; }
@@ -39,11 +39,24 @@ header nav { display: flex; gap: 4px; align-self: stretch; align-items: flex-end
 #fullscreen-toggle[aria-pressed="true"] { color: var(--brand-pink); }
 .workspace { flex: 1; display: flex; min-height: 0; min-width: 0; }
 .layout { flex: 1; display: flex; min-height: 0; }
-#main, #ws-list, #detail-main, #live-host .xterm-viewport { overscroll-behavior: contain; }
-#detail h2, #detail-term .thead h3 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.2; color: var(--muted-strong); }
+#main, #sidebar, #ws-list, #detail-main, #live-host .xterm-viewport { overscroll-behavior: contain; }
+#lcol-ws { flex: none; display: flex; min-height: 0; }
+#lcol-ws .rail-tab { border-right: 1px solid var(--panel-line); }
+#sidebar[hidden] { display: none !important; }
+#ws-pane { position: relative; display: flex; min-height: 0; }
+#ws-pane .resizer { left: auto; right: -4px; }
+#sidebar[hidden] + .resizer { display: none; }
+#sidebar { flex: 0 0 var(--ws-w, 220px); width: var(--ws-w, 220px); box-sizing: border-box; overflow-y: auto; min-height: 0; background: var(--column); border-right: 1px solid var(--panel-line); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; }
+#sidebar .side-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 8px; }
+#sidebar h2, #detail h2, #detail-term .thead h3 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.2; color: var(--muted-strong); }
+#sidebar .add { min-height: 28px; min-width: 28px; padding: 0; font-size: 16px; }
 #ws-picker { align-self: center; }
-#ws-picker > summary { gap: 8px; max-width: 320px; letter-spacing: normal; }
-#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The workspace button is a card: taller and squarer than the pill menus, framed unlike the folder tabs, with a label over the name. */
+#ws-picker > summary { gap: 12px; height: 52px; min-width: 200px; max-width: 340px; padding: 0 12px 0 14px; border-radius: 10px; letter-spacing: normal; font-weight: 400; }
+#ws-button .ws-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.15; text-align: left; }
+#ws-button .ws-label { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; }
+#ws-button .ws-chev { align-self: stretch; display: grid; place-items: center; padding-left: 10px; border-left: 1px solid var(--panel-line); font-size: 12px; color: var(--muted); }
 #ws-picker .ws-panel { z-index: 16; width: 280px; max-width: min(calc(100vw - 32px), var(--ws-room, 280px)); max-height: calc(100vh - var(--ws-top, 120px) - 16px); display: flex; flex-direction: column; }
 #ws-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px; }
 #ws-picker .ws-add { flex: none; width: 100%; justify-content: flex-start; margin-top: 4px; border-top: 1px solid var(--panel-line); border-radius: 0 0 8px 8px; }
@@ -54,6 +67,7 @@ header nav { display: flex; gap: 4px; align-self: stretch; align-items: flex-end
 .ws .warn, #ws-button .warn { color: var(--err); font-weight: 700; }
 .ws .more > summary { min-height: 28px; min-width: 28px; padding: 0 6px; }
 #ws-list .more .menu { position: fixed; z-index: 17; }
+#sidebar .ws .more .menu { left: auto; right: 0; }
 .count.badge { background: var(--accent); color: var(--accent-fg); }
 .ws-error { color: var(--err); background: var(--err-bg); border: 1px solid var(--err-line); border-radius: 12px; padding: 12px 16px; margin: 0; }
 .ws-list { margin: 8px 0; padding-left: 20px; }
@@ -118,6 +132,11 @@ button.launch::before { content: "+"; font-size: 1.4em; font-weight: 600; line-h
 .palette-option:has(input:checked) { outline: 2px solid var(--brand-pink); outline-offset: 1px; }
 /* Keyboard focus: a second ring outside the checked outline (which ends 3px out), so focused and checked look different in every theme. */
 .palette-option:has(input:focus-visible) { box-shadow: 0 0 0 5px var(--bg), 0 0 0 7px var(--fg); }
+.ws-layout-options { display: flex; flex-direction: column; gap: 8px; }
+.ws-layout-option { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.ws-layout-option input { flex: none; margin: 3px 0 0; accent-color: var(--brand-pink); cursor: pointer; }
+.ws-layout-option strong { display: block; font-size: 14px; }
+.ws-layout-option .muted { display: block; font-size: 13px; }
 .swatch { display: inline-flex; gap: 4px; padding: 6px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
 .swatch i { display: block; width: 16px; height: 16px; border-radius: 50%; }
 .swatch i:nth-child(1) { background: var(--panel); border: 1px solid var(--line); box-sizing: border-box; }
@@ -287,6 +306,11 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
   main { overflow: visible; }
   header, main { padding-left: 16px; padding-right: 16px; }
   .layout { flex-direction: column; }
+  #lcol-ws { flex-direction: column; }
+  #lcol-ws #ws-tab { display: none; }
+  #ws-pane { width: 100%; }
+  #ws-pane #sidebar { flex: 1; }
+  #sidebar, #sidebar[hidden] { display: flex !important; flex: none; width: auto; border-right: 0; border-bottom: 1px solid var(--panel-line); }
   .field { grid-template-columns: 1fr; }
   .field > label { padding-top: 0; }
   #ws-picker .ws-panel { position: fixed; top: var(--ws-top, 120px); left: 16px; right: 16px; width: auto; max-width: none; }
@@ -320,7 +344,7 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
     </div>
   </div>
   <details id="ws-picker" class="more">
-    <summary id="ws-button" aria-label="Choose a workspace"><span class="ws-current">Workspaces</span><span aria-hidden="true">▾</span></summary>
+    <summary id="ws-button" aria-label="Choose a workspace"><span class="ws-text"><span class="ws-label">Workspace</span><span class="ws-current">Workspaces</span></span><span class="ws-chev" aria-hidden="true">▾</span></summary>
     <div class="menu ws-panel" role="group" aria-label="Workspaces">
       <div id="ws-list"></div>
       <button type="button" class="ws-add" id="ws-add">+ Add a workspace</button>
@@ -340,6 +364,13 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
   </button>
 </header>
 <div class="layout">
+  <div id="lcol-ws">
+    <div id="ws-pane">
+      <aside id="sidebar" aria-label="Workspaces"></aside>
+      <div class="resizer" id="resize-ws" role="separator" aria-orientation="vertical" aria-label="Resize the workspaces" tabindex="0"></div>
+    </div>
+    <button type="button" class="rail-tab" id="ws-tab" aria-controls="sidebar" aria-expanded="true"><span class="label">Workspaces</span><span class="chev" aria-hidden="true">◂</span></button>
+  </div>
   <div class="workspace">
     <main id="main"></main>
     <aside id="detail" hidden aria-label="Task details">
@@ -388,9 +419,14 @@ const UPDATE_CHECK_MS = 3600000;
 const UPDATED_NOTICE_MS = 10000;
 const HIDDEN_PREFIX = "factory.hiddenColumns.";
 const WORKSPACE_KEY = "factory.workspace";
+const WORKSPACE_LAYOUT_KEY = "factory.workspaceLayout";
+const WORKSPACE_LAYOUTS = [
+  ["button", "Button in the header", "A button next to the logo opens the list of workspaces, on every view."],
+  ["column", "Column on the left", "The list stays on the left of the Tasks view. Its tab hides it, and its edge changes its width."],
+];
 const GLOBAL_API = /^\/api\/(ping|shutdown|jobs\/|workspaces|host|server-settings|update)/;
 const ADAPTER_BUTTONS = "Needs the terminal adapter. See the banner.";
-const state = { generation: 0, view: "tasks", ws: new URLSearchParams(location.search).get("ws"), workspaces: [], renaming: null, staleGen: null, info: emptyInfo(), tasks: [], backlog: [], hidden: loadHidden(new URLSearchParams(location.search).get("ws")), pausing: new Set(), checking: new Set(), deliveryErrors: new Map(), dragging: false, dragId: null, lastKey: null, modalStart: new WeakMap(), pollFailed: false, removed: new Set(), detail: null, panel: { details: loadFlag(DETAILS_KEY, true) } };
+const state = { generation: 0, view: "tasks", ws: new URLSearchParams(location.search).get("ws"), workspaces: [], renaming: null, staleGen: null, info: emptyInfo(), tasks: [], backlog: [], hidden: loadHidden(new URLSearchParams(location.search).get("ws")), pausing: new Set(), checking: new Set(), deliveryErrors: new Map(), dragging: false, dragId: null, lastKey: null, modalStart: new WeakMap(), pollFailed: false, removed: new Set(), detail: null, panel: { details: loadFlag(DETAILS_KEY, true), workspaces: loadFlag("factory.workspaces", true) } };
 const byId = (id) => document.getElementById(id);
 function tellApp(msg) { window.webkit?.messageHandlers?.captn?.postMessage(msg); }
 function emptyInfo() { return { columns: [], ticket_url: "", adapter: { ok: true, message: "" }, capabilities: [] }; }
@@ -667,6 +703,7 @@ function render() {
   byId("updated").textContent = "Updated " + new Date().toLocaleTimeString();
   renderWorkspaceButton();
   renderWorkspacePicker();
+  renderWorkspaceLayout();
   const main = byId("main");
   const oldBoard = main.querySelector(".board");
   const left = oldBoard ? oldBoard.scrollLeft : 0;
@@ -680,7 +717,7 @@ function render() {
 
 function mainView() {
   const ws = currentWorkspace();
-  if (!ws) return el("div", {}, el("p", { class: "muted" }, "No workspace. Open the workspace menu at the top left to add a factory."));
+  if (!ws) return el("div", {}, el("p", { class: "muted" }, workspaceLayout() === "column" ? "No workspace. Click + to add a factory." : "No workspace. Open the workspace menu at the top left to add a factory."));
   if (ws.error) return el("div", {}, el("p", { class: "ws-error" }, ws.error));
   if (state.view === "settings") return settingsView();
   return state.view === "tasks" ? tasksView() : backlogView();
@@ -696,6 +733,7 @@ function workspaceMenu(ws) {
   return details;
 }
 function placeRowMenu(details) {
+  if (!details.closest("#ws-list")) return;
   const menu = details.querySelector(".menu");
   const r = details.querySelector("summary").getBoundingClientRect();
   const h = menu.offsetHeight;
@@ -706,7 +744,7 @@ function placeRowMenu(details) {
 }
 function closeRowMenus() { for (const d of document.querySelectorAll("#ws-list details.more[open]")) d.open = false; }
 function focusWorkspaceName(id) {
-  const name = byId("ws-list").querySelector(`[data-ws="${CSS.escape(id)}"]`);
+  const name = workspaceListHost().querySelector(`[data-ws="${CSS.escape(id)}"]`);
   if (name) name.focus();
 }
 function renameField(ws) {
@@ -743,18 +781,32 @@ function othersNeedingYou() { return state.workspaces.filter((w) => w.id !== sta
 function renderWorkspaceButton() {
   const ws = currentWorkspace();
   const summary = byId("ws-button");
-  clear(summary).append(el("span", { class: "ws-current" }, ws ? ws.name : "No workspace"));
+  clear(summary).append(el("span", { class: "ws-text" }, el("span", { class: "ws-label" }, "Workspace"), el("span", { class: "ws-current" }, ws ? ws.name : "No workspace")));
   if (ws && ws.error) summary.append(el("span", { class: "warn", title: ws.error }, "⚠"));
   const others = othersNeedingYou();
   if (others > 0) summary.append(el("span", { class: "count badge", title: "Needs you in other workspaces" }, others));
-  summary.append(el("span", { "aria-hidden": "true" }, "▾"));
+  summary.append(el("span", { class: "ws-chev", "aria-hidden": "true" }, "▾"));
   summary.setAttribute("aria-label", ws ? `Workspace: ${ws.name}` + (ws.error ? ", has an error" : "") + (others > 0 ? `, ${others} tasks need you in other workspaces` : "") + ". Choose a workspace" : "No workspace. Choose a workspace");
   if (ws) summary.title = `${ws.name}\n${ws.path}`; else summary.removeAttribute("title");
 }
+function workspaceLayout() {
+  try { return localStorage.getItem(WORKSPACE_LAYOUT_KEY) === "column" ? "column" : "button"; } catch (e) { return "button"; }
+}
+/** Only one way to choose the workspace shows: the header button on every view, or the column on the Tasks view. */
+function renderWorkspaceLayout() {
+  const layout = workspaceLayout();
+  byId("ws-picker").hidden = layout !== "button";
+  byId("lcol-ws").hidden = layout !== "column" || state.view !== "tasks";
+}
+function workspaceListHost() { return byId(workspaceLayout() === "column" ? "sidebar" : "ws-list"); }
+/** One list for both layouts: the rows go to the open host, and the other host is emptied so no row exists twice. */
 function renderWorkspacePicker(force) {
   if (!force && (menuOpen() || state.renaming)) return;
-  const list = clear(byId("ws-list"));
-  for (const ws of state.workspaces) list.append(workspaceRow(ws));
+  const column = workspaceLayout() === "column";
+  clear(byId(column ? "ws-list" : "sidebar"));
+  const host = clear(workspaceListHost());
+  if (column) host.append(el("div", { class: "side-head" }, el("h2", {}, "Workspaces"), el("button", { type: "button", class: "add", "aria-label": "Add a workspace", title: "Add a workspace", onclick: () => openAddWorkspace().catch(() => {}) }, "+")));
+  for (const ws of state.workspaces) host.append(workspaceRow(ws));
 }
 function closePicker() { closeRowMenus(); byId("ws-picker").open = false; }
 function placeWorkspacePanel() {
@@ -772,7 +824,7 @@ byId("ws-picker").addEventListener("toggle", () => {
 function startRename(ws) {
   state.renaming = ws.id;
   renderWorkspacePicker(true);
-  const input = byId("ws-list").querySelector("input");
+  const input = workspaceListHost().querySelector("input");
   if (input) { input.focus(); input.select(); }
 }
 function openDeleteWorkspace(ws) {
@@ -1502,6 +1554,26 @@ function themePicker() {
       el("span", { class: "swatch", "data-palette": name, "data-theme": isLight() ? "light" : false }, el("i"), el("i"), el("i"), el("i")),
       el("span", {}, label)))));
 }
+function workspaceLayoutPicker() {
+  const layout = workspaceLayout();
+  return el("fieldset", { class: "theme-picker" },
+    el("legend", {}, "Workspaces"),
+    el("p", { class: "muted" }, "How you choose the workspace."),
+    el("div", { class: "ws-layout-options" }, ...WORKSPACE_LAYOUTS.map(([value, label, hint]) => el("label", { class: "ws-layout-option" },
+      el("input", { type: "radio", name: "ws-layout", value, checked: value === layout, onchange: () => setWorkspaceLayout(value) }),
+      el("span", {}, el("strong", {}, label), el("span", { class: "muted" }, hint))))));
+}
+/** Applies at once: the picker closes, the rows move to the chosen host, and a keyboard user keeps focus on the chosen option. */
+function setWorkspaceLayout(layout) {
+  try { localStorage.setItem(WORKSPACE_LAYOUT_KEY, layout); } catch (e) {}
+  const refocus = document.activeElement && document.activeElement.name === "ws-layout";
+  state.renaming = null;
+  closePicker();
+  renderWorkspacePanel();
+  render();
+  renderWorkspacePicker(true);
+  if (refocus) { const input = document.querySelector(`input[name="ws-layout"][value="${workspaceLayout()}"]`); if (input) input.focus(); }
+}
 function switchRow(id, label, hint, checked, onChange) {
   const input = el("input", { type: "checkbox", role: "switch", id, checked, onchange: (e) => onChange(e.target.checked) });
   return el("div", { class: "switch-row" }, el("div", {}, el("label", { for: id }, label), el("p", { class: "muted" }, hint)), input);
@@ -1511,6 +1583,7 @@ function settingsView() {
     el("h2", { class: "page-title" }, "Settings"),
     el("p", { class: "muted" }, "Saved in this browser, for every workspace."),
     themePicker(),
+    workspaceLayoutPicker(),
     switchRow("set-dark", "Dark mode", "Use the dark version of the theme. The pipeline editor follows these choices.", !isLight(), (on) => setTheme(!on)),
     switchRow("set-term", "Open the terminal with the details", "When you select a task, open its live terminal next to its details.",
       loadFlag(TERM_ON_SELECT_KEY, true), (on) => saveFlag(TERM_ON_SELECT_KEY, on)));
@@ -1606,6 +1679,20 @@ function setPanelOpen(which, open) {
   if (which === "details") { state.panel.details = open; saveFlag(DETAILS_KEY, open); }
   else { state.term.open = open; saveFlag(TERM_KEY, open); }
   render();
+}
+/** The workspace column sits on the left, so its tab is on its right edge and the arrows point the other way. */
+function renderWorkspacePanel() {
+  const open = state.panel.workspaces;
+  byId("sidebar").hidden = !open;
+  const tab = byId("ws-tab");
+  tab.setAttribute("aria-expanded", open ? "true" : "false");
+  tab.title = open ? "Hide the workspaces" : "Show the workspaces";
+  tab.querySelector(".chev").textContent = open ? "◂" : "▸";
+}
+function setWorkspacesOpen(open) {
+  state.panel.workspaces = open;
+  saveFlag("factory.workspaces", open);
+  renderWorkspacePanel();
 }
 function closeDetails() {
   const id = state.detail && state.detail.id;
@@ -1931,8 +2018,9 @@ const WIDTH_STEP = 16;
 const PANES = {
   "resize-detail": { key: "factory.detailWidth", prop: "--detail-w", host: () => byId("detail"), target: () => byId("detail-main"), side: "right", min: 260, max: () => Math.min(900, window.innerWidth * 0.6) },
   "resize-term": { key: "factory.terminalWidth", prop: "--term-w", host: () => byId("detail"), target: () => byId("detail-term"), side: "right", min: 260, max: () => Math.min(1400, window.innerWidth * 0.7) },
+  "resize-ws": { key: "factory.workspacesWidth", prop: "--ws-w", host: () => byId("lcol-ws"), target: () => byId("sidebar"), side: "left", min: 160, max: () => Math.min(480, window.innerWidth * 0.35) },
 };
-/** A pane on the right grows when its handle moves left. */
+/** A pane on the right grows when its handle moves left; the workspace pane on the left grows when it moves right. */
 function grownBy(pane, dx) { return pane.side === "right" ? -dx : dx; }
 function clampWidth(pane, w) { return Math.round(Math.max(pane.min, Math.min(pane.max(), w))); }
 function setPaneWidth(pane, w, save) {
@@ -1984,6 +2072,9 @@ for (const [id, pane] of Object.entries(PANES)) {
 byId("details-tab").addEventListener("click", () => setPanelOpen("details", !state.panel.details));
 byId("term-tab").addEventListener("click", () => setPanelOpen("terminal", !state.term.open));
 restorePaneWidths();
+byId("ws-tab").addEventListener("click", () => setWorkspacesOpen(!state.panel.workspaces));
+renderWorkspacePanel();
+renderWorkspaceLayout();
 byId("ws-add").addEventListener("click", () => { closePicker(); openAddWorkspace().catch(() => {}); });
 byId("term-reconnect").addEventListener("click", () => { stopLive(); renderTerminalShell(); });
 function setView(view) { state.view = view; render(); }
