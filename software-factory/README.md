@@ -404,7 +404,7 @@ Then review the pipeline in the browser with `factory pipeline edit <id>`.
 
 Open it with the menu action "Open dashboard" or with `factory dashboard`. `factory dashboard` works from any folder.
 The page refreshes every 5 seconds.
-The header has three views: **Tasks**, **Backlog** and **Settings**. The button at the top right shows the dashboard in full screen; click it again, or press Escape, to leave. Each view fills the whole page: Backlog and Settings hide the Workspaces, Details and Terminal columns. Backlog names its workspace at the top.
+The header has three views: **Tasks**, **Backlog** and **Settings**. The button at the top right shows the dashboard in full screen; click it again, or press Escape, to leave. Each view fills the whole page: Backlog and Settings hide the Details and Terminal columns. Backlog names its workspace at the top.
 
 #### Dock app (macOS)
 
@@ -436,14 +436,14 @@ Links to other sites open in your browser.
 #### Workspaces
 
 One server serves all your repositories. Each repository in the dashboard is a workspace.
-The sidebar lists the workspaces. Each entry shows the number of tasks that need you.
-If there is no workspace, the main area shows "No workspace. Click + to add a factory."
+The button at the top left, next to the logo, shows the current workspace. Click it to open the list of workspaces. The list scrolls when it is long. Each entry shows the number of tasks that need you. The button shows how many tasks need you in the other workspaces.
+If there is no workspace, the main area shows "No workspace. Open the workspace menu at the top left to add a factory."
 
-- Click `+` to add a workspace. Type the path of a repository, or click the folder picker.
+- Click "+ Add a workspace" at the bottom of the list to add a workspace. Type the path of a repository, or click the folder picker.
 - The folder picker works only on macOS. On another platform, type the path.
 - If the repository has no factory, a confirm step opens with the title "Set up the factory in <main>?". It has the field "Library folder". Leave the field blank for no library. Click "Set up and add" to run `factory init` and add the workspace.
 - If the library folder does not exist, the dashboard shows an error. Create the folder, or leave the field blank.
-- Click `⋯` on a workspace, then "Rename", to change its name in the sidebar.
+- Click `⋯` on a workspace, then "Rename", to change its name in the list.
 - Click `⋯` on a workspace, then "Delete", to remove it from the dashboard. The repository and its tasks stay on disk. Done checks of this workspace stop.
 
 A workspace comes back when you run `factory init` or `factory dashboard` in the repository. It also comes back when `factory tasks`, `factory resume` or `factory wait` finds a task in the repository that waits for a done check. `factory launch` does not add it.
@@ -486,8 +486,7 @@ The dashboard makes sure that all values are valid. If one is not, it writes not
 
 #### Tasks view
 
-The page itself does not scroll: the board, the workspaces, the details and the terminal each scroll on their own, and reaching the end of one does not scroll another.
-The **Workspaces** column on the left has a vertical tab on its right edge, like the task columns. It is open by default; click the tab to hide or show the list. Drag its right edge to change its width (220 px by default); the arrow keys work on a focused edge and a double click resets it. The browser remembers your choices.
+The page itself does not scroll: the board, the details and the terminal each scroll on their own, and reaching the end of one does not scroll another.
 
 The board has one column for each name in `columns` of `.factory/factory.yaml`, plus a `Done` column.
 A finished task is always in `Done`.
