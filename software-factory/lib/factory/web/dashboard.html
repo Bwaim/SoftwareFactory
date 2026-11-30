@@ -724,12 +724,16 @@ function renameField(ws) {
     if (byId("ws-picker").open) placeWorkspacePanel();
     focusWorkspaceName(ws.id);
   });
-  input.addEventListener("blur", () => { if (state.renaming === ws.id) { state.renaming = null; renderWorkspacePicker(true); } });
+  input.addEventListener("blur", () => { if (state.renaming === ws.id) { state.renaming = null; input.replaceWith(workspaceNameButton(ws)); } });
   return input;
+}
+/** Blur from a press on another row swaps only the rename field back to this button: rebuilding the list would replace the pressed button and lose its click. */
+function workspaceNameButton(ws) {
+  return el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null, onclick: () => { closePicker(); byId("ws-button").focus(); selectWorkspace(ws.id); } }, ws.name);
 }
 function workspaceRow(ws) {
   const row = el("div", { class: "ws" + (ws.id === state.ws ? " on" : ""), "aria-current": ws.id === state.ws ? "true" : null });
-  row.append(state.renaming === ws.id ? renameField(ws) : el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null, onclick: () => { closePicker(); byId("ws-button").focus(); selectWorkspace(ws.id); } }, ws.name));
+  row.append(state.renaming === ws.id ? renameField(ws) : workspaceNameButton(ws));
   if (ws.needs_you > 0) row.append(el("span", { class: "count badge", title: "Needs you" }, ws.needs_you));
   if (ws.error) row.append(el("span", { class: "warn", title: ws.error, "aria-label": "Workspace error" }, "⚠"));
   row.append(workspaceMenu(ws));

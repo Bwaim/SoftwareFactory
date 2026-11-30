@@ -258,8 +258,7 @@ def test_escape_closes_the_innermost_menu_first():
 
 
 def test_choosing_in_the_picker_closes_it():
-    row = PAGE[PAGE.index("function workspaceRow("):PAGE.index("function renderWorkspacePicker(")]
-    assert "closePicker();" in row
+    assert "closePicker();" in func_src("workspaceNameButton")
     menu = PAGE[PAGE.index("function workspaceMenu("):PAGE.index("function renameField(")]
     assert menu.count("closePicker();") == 2  # Settings and Delete; Rename keeps the picker open
 
@@ -267,7 +266,7 @@ def test_choosing_in_the_picker_closes_it():
 def test_rename_end_rerenders_the_open_picker():
     rename = PAGE[PAGE.index("function renameField("):PAGE.index("function workspaceRow(")]
     assert "await refresh(true);\n    renderWorkspacePicker(true);" in rename
-    assert rename.count("renderWorkspacePicker(true)") == 3  # Enter, Escape, blur
+    assert rename.count("renderWorkspacePicker(true)") == 2  # Enter, Escape (blur swaps only its own field)
 
 
 def test_closing_the_picker_renders_what_a_poll_skipped():
@@ -346,8 +345,8 @@ def test_final_fixes_header_media_query():
 
 
 def test_final_fixes_picker_focus_and_aria():
-    assert 'closePicker(); byId("ws-button").focus(); selectWorkspace(ws.id);' in func_src("workspaceRow")
-    assert 'el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null,' in func_src("workspaceRow")
+    assert 'closePicker(); byId("ws-button").focus(); selectWorkspace(ws.id);' in func_src("workspaceNameButton")
+    assert 'el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null,' in func_src("workspaceNameButton")
     assert ".ws .warn, #ws-button .warn { color: var(--err); font-weight: 700; }" in PAGE
     assert "const summary = byId" in func_src("renderWorkspaceButton")
     assert "const button =" not in func_src("renderWorkspaceButton")
@@ -358,3 +357,15 @@ def test_final_fixes_initial_button_and_replace_after_rename():
     fn = func_src("renameField")
     assert 'if (byId("ws-picker").open) placeWorkspacePanel();' in fn
     assert fn.index("renderWorkspacePicker(true);\n    if (byId") < fn.index("focusWorkspaceName(ws.id);\n  });\n  input.addEventListener(\"blur\"")
+
+
+def test_rename_blur_keeps_the_pending_click_target():
+    # A blur from a mousedown on another row must not rebuild #ws-list, or the pressed button is replaced and its click is lost.
+    rename = PAGE[PAGE.index("function renameField("):PAGE.index("function workspaceRow(")]
+    blur = rename[rename.index('addEventListener("blur"'):]
+    blur = blur[:blur.index("\n")]
+    assert "renderWorkspacePicker" not in blur
+    assert "input.replaceWith(workspaceNameButton(ws))" in blur
+    assert "function workspaceNameButton(ws)" in PAGE
+    row = PAGE[PAGE.index("function workspaceRow("):PAGE.index("function renderWorkspacePicker(")]
+    assert "workspaceNameButton(ws)" in row
