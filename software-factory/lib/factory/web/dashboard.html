@@ -134,7 +134,7 @@ button.launch::before { content: "+"; font-size: 1.4em; font-weight: 600; line-h
 .palette-option:has(input:focus-visible) { box-shadow: 0 0 0 5px var(--bg), 0 0 0 7px var(--fg); }
 .ws-layout-options { display: flex; flex-direction: column; gap: 8px; }
 .ws-layout-option { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
-.ws-layout-option input { flex: none; margin: 3px 0 0; accent-color: var(--brand-pink); cursor: pointer; }
+.ws-layout-option input { flex: none; margin: 3px 0 0; padding: 0; accent-color: var(--brand-pink); cursor: pointer; }
 .ws-layout-option strong { display: block; font-size: 14px; }
 .ws-layout-option .muted { display: block; font-size: 13px; }
 .swatch { display: inline-flex; gap: 4px; padding: 6px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
@@ -729,7 +729,7 @@ function workspaceMenu(ws) {
   const menu = el("div", { class: "menu" }, button("Settings", async () => { closePicker(); await selectWorkspace(ws.id); await openSettings(ws); }), button("Rename", () => startRename(ws)), button("Delete", () => { closePicker(); openDeleteWorkspace(ws); }, { cls: "danger" }));
   closeOnClick(menu);
   const details = el("details", { class: "more" }, el("summary", { "aria-label": `More actions for ${ws.name}`, title: "More actions" }, "⋯"), menu);
-  details.addEventListener("toggle", () => { if (details.open) placeRowMenu(details); });
+  details.addEventListener("toggle", () => { if (details.open) placeRowMenu(details); else if (state.staleGen === state.generation && !menuOpen() && !modalOpen()) render(); });
   return details;
 }
 function placeRowMenu(details) {
@@ -767,7 +767,7 @@ function renameField(ws) {
 }
 /** Blur from a press on another row swaps only the rename field back to this button: rebuilding the list would replace the pressed button and lose its click. */
 function workspaceNameButton(ws) {
-  return el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null, onclick: () => { closePicker(); byId("ws-button").focus(); selectWorkspace(ws.id); } }, ws.name);
+  return el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null, onclick: async () => { const column = workspaceLayout() === "column"; closePicker(); if (!column) byId("ws-button").focus(); await selectWorkspace(ws.id); if (column) focusWorkspaceName(ws.id); } }, ws.name);
 }
 function workspaceRow(ws) {
   const row = el("div", { class: "ws" + (ws.id === state.ws ? " on" : ""), "aria-current": ws.id === state.ws ? "true" : null });
@@ -2075,6 +2075,7 @@ restorePaneWidths();
 byId("ws-tab").addEventListener("click", () => setWorkspacesOpen(!state.panel.workspaces));
 renderWorkspacePanel();
 renderWorkspaceLayout();
+renderWorkspacePicker(true);
 byId("ws-add").addEventListener("click", () => { closePicker(); openAddWorkspace().catch(() => {}); });
 byId("term-reconnect").addEventListener("click", () => { stopLive(); renderTerminalShell(); });
 function setView(view) { state.view = view; render(); }

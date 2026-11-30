@@ -328,7 +328,7 @@ def test_closing_the_picker_does_not_render_under_a_modal():
 
 def test_rename_end_returns_focus_to_the_row():
     assert '"data-ws": ws.id' in PAGE
-    rename = PAGE[PAGE.index("function renameField("):PAGE.index("function workspaceRow(")]
+    rename = func_src("renameField")
     assert rename.count("focusWorkspaceName(ws.id)") == 2
     blur = rename[rename.index('addEventListener("blur"'):]
     assert "focusWorkspaceName" not in blur
@@ -344,7 +344,8 @@ def test_final_fixes_header_media_query():
 
 
 def test_final_fixes_picker_focus_and_aria():
-    assert 'closePicker(); byId("ws-button").focus(); selectWorkspace(ws.id);' in func_src("workspaceNameButton")
+    fn = func_src("workspaceNameButton")
+    assert 'closePicker(); if (!column) byId("ws-button").focus(); await selectWorkspace(ws.id); if (column) focusWorkspaceName(ws.id);' in fn
     assert 'el("button", { class: "name", type: "button", "data-ws": ws.id, title: ws.path, "aria-current": ws.id === state.ws ? "true" : null,' in func_src("workspaceNameButton")
     assert ".ws .warn, #ws-button .warn { color: var(--err); font-weight: 700; }" in PAGE
     assert "const summary = byId" in func_src("renderWorkspaceButton")
@@ -471,3 +472,13 @@ def test_empty_state_names_the_way_to_add_in_each_layout():
     assert '"No workspace. Click + to add a factory."' in fn
     assert '"No workspace. Open the workspace menu at the top left to add a factory."' in fn
     assert 'workspaceLayout() === "column"' in fn
+
+
+def test_column_mode_review_fixes():
+    # Closing a row menu in the column renders a poll it skipped, like closing the picker does.
+    menu = func_src("workspaceMenu")
+    assert "else if (state.staleGen === state.generation && !menuOpen() && !modalOpen()) render();" in menu
+    # The layout radios do not take the text-input box styles.
+    assert ".ws-layout-option input { flex: none; margin: 3px 0 0; padding: 0; accent-color: var(--brand-pink); cursor: pointer; }" in PAGE
+    # The column shows its heading and + before the first poll.
+    assert "renderWorkspaceLayout();\nrenderWorkspacePicker(true);" in PAGE
