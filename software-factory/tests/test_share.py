@@ -1,3 +1,5 @@
+import time
+
 import pytest
 import yaml
 
@@ -135,6 +137,16 @@ def test_parse_accepts_fenced_and_padded_text():
     parsed = share.parse("\n```json\n" + text + "\n```\n  ")
     assert parsed.id == "a"
     assert share.parse("```\n" + text + "```").id == "a"
+    assert share.parse("```json " + text.strip() + "```").id == "a"
+
+
+def test_parse_refuses_a_large_unclosed_fence_quickly():
+    started = time.monotonic()
+    with pytest.raises(FactoryError, match="not valid JSON"):
+        share.parse("```" + "a" * 200_000)
+    with pytest.raises(FactoryError, match="byte limit"):
+        share.parse("```" + "a" * (share.MAX_BYTES + 1))
+    assert time.monotonic() - started < 2
 
 
 @pytest.mark.parametrize(

@@ -25,7 +25,7 @@ SCRIPT_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 STEP_PATH_RE = re.compile(r"steps/([a-z][a-z0-9_-]*)\.md")
 PIPELINE_PATH_RE = re.compile(r"pipelines/([a-z][a-z0-9_-]*)\.yaml")
 SCRIPT_PATH_RE = re.compile(r"steps/([A-Za-z0-9._-]+)")
-FENCE_RE = re.compile(r"```[A-Za-z0-9_-]*[ \t]*\n?(.*?)\n?```", re.S)
+FENCE_OPEN_RE = re.compile(r"```[A-Za-z0-9_-]*[ \t]*\n?")
 ROLES = ("pipeline", "step", "script")
 
 
@@ -224,21 +224,26 @@ def classify(path, role):
     return m.group(1)
 
 
+def unfence(text):
+    if len(text) < 6 or not (text.startswith("```") and text.endswith("```")):
+        return text
+    start = FENCE_OPEN_RE.match(text).end()
+    return text[start:-3].strip()
+
+
 def parse(text):
     if not isinstance(text, str):
         raise FactoryError("The bundle is not valid JSON.")
     if text.startswith("\ufeff"):
         text = text[1:]
     text = text.strip()
-    m = FENCE_RE.fullmatch(text)
-    if m:
-        text = m.group(1).strip()
     try:
         size = len(text.encode("utf-8"))
     except UnicodeError:
         raise FactoryError("The bundle is not valid UTF-8 text.")
     if size > MAX_BYTES:
         raise too_big(size)
+    text = unfence(text)
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
