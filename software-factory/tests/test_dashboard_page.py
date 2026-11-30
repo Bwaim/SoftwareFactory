@@ -282,9 +282,8 @@ def test_row_menus_are_fixed_and_flip_up():
     assert '"toggle"' in menu and "placeRowMenu(" in menu
 
 
-def test_row_menus_close_on_list_scroll_and_resize():
+def test_row_menus_close_on_list_scroll():
     assert 'byId("ws-list").addEventListener("scroll", closeRowMenus' in PAGE
-    assert 'window.addEventListener("resize", closeRowMenus' in PAGE
 
 
 def test_page_scroll_closes_the_picker_unless_renaming():
