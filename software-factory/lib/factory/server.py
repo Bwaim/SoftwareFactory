@@ -1,6 +1,7 @@
 import http.server
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -18,6 +19,8 @@ from .errors import ExistsError, FactoryError
 IDLE_SECONDS = int(os.environ.get("FACTORY_SERVER_IDLE_SECONDS", "1800"))
 START_TIMEOUT = 30
 MAX_BODY_BYTES = 1024 * 1024
+MAX_SHARE_BODY_BYTES = 6 * 1024 * 1024
+SHARE_IMPORT_PATH = re.compile(r"^/api/w/[a-z0-9-]{1,40}/share/import(/dry-run)?$")
 SERVER_INFO_MODE = 0o600
 WEB_DIR = Path(__file__).resolve().parent / "web"
 START_WARNING = "Warning: the local server did not start, so done checks do not run. See {log}."
@@ -286,12 +289,12 @@ def make_handler(server):
             except (UnicodeError, TypeError):
                 return False
 
-        def read_body(self):
+        def read_body(self, path):
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 raise FactoryError("Invalid Content-Length.")
-            if length < 0 or length > MAX_BODY_BYTES:
+            if length < 0 or length > (MAX_SHARE_BODY_BYTES if SHARE_IMPORT_PATH.match(path) else MAX_BODY_BYTES):
                 raise FactoryError("The request body is too large or has a bad length.")
             if length == 0:
                 return {}
@@ -330,7 +333,7 @@ def make_handler(server):
             if method == "POST" and server.updating and url.path not in UPDATE_ALLOWED:
                 return self.reply(409, {"error": UPDATE_RUNNING})
             try:
-                body = self.read_body() if method == "POST" else {}
+                body = self.read_body(url.path) if method == "POST" else {}
                 result = api.dispatch(server, method, url.path, parse_qs(url.query), body)
                 if isinstance(result, api.Stream):
                     return self.stream(result.lines)

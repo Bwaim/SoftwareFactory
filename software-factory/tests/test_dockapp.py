@@ -325,3 +325,18 @@ def test_swift_navigate_checks_factory_page():
     assert block.index("loadDashboard(url)") < block.index("base = ServerAddress.withoutNotice(url)")
     helper = src.split("static func withoutNotice(")[1].split("\n    }\n")[0]
     assert '["updated", "warn"]' in helper
+
+
+def test_swift_saves_files_and_opens_files_for_the_page():
+    src = dockapp.SOURCE.read_text()
+    assert "WKScriptMessageHandlerWithReply" in src
+    assert "addScriptMessageHandler(relay, contentWorld: .page, name: messageHandlerName)" in src
+    assert 'request["type"] as? String == "save-file"' in src and "message.frameInfo.securityOrigin.host == localHost" in src
+    assert "NSSavePanel()" in src and "panel.nameFieldStringValue = (filename as NSString).lastPathComponent" in src
+    assert "try Data(text.utf8).write(to: url, options: .atomic)" in src
+    assert "runOpenPanelWith parameters: WKOpenPanelParameters" in src and "NSOpenPanel()" in src
+    assert "panel.allowsMultipleSelection = parameters.allowsMultipleSelection" in src
+    assert "completionHandler(response == .OK ? panel.urls : nil)" in src
+    policy = src.split("decidePolicyFor action: WKNavigationAction")[1].split("\n    }\n")[0]
+    assert 'action.shouldPerformDownload || action.request.url?.scheme == "blob"' in policy
+    assert policy.index("decisionHandler(.cancel)") < policy.index("staysInApp")

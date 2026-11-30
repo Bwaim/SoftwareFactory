@@ -103,6 +103,8 @@ Some actions exist only in the CLI:
 - `factory init`: add the factory to a repository.
 - `factory migrate`: migrate the data after an update.
 - `factory catalog install`: install a step or pipeline from the catalog.
+- `factory export`: write a pipeline or step as a bundle file.
+- `factory import`: import a bundle file.
 - `factory library commit`: commit changes in the library.
 - `factory pipeline edit`: open the pipeline editor.
 - `factory step edit`: open the step form.
@@ -299,6 +301,8 @@ Pipelines, steps and the library:
 - `factory step delete <id> [--level local|generic] [--dry-run]`: delete a step. `--dry-run` only shows the files it removes, the step that replaces it and the users that block it. Built-in steps cannot be deleted.
 - `factory catalog list`: list the catalog items and their status.
 - `factory catalog install <id> --generic|--local [--with-steps] [--replace] [--dry-run]`: install a catalog item.
+- `factory export {pipeline,step} <id> [--out FILE]`: write the item with the steps and scripts it needs as one bundle. Without `--out` it prints the bundle. Warnings go to stderr. Built-in items cannot be exported.
+- `factory import [FILE] [--generic] [--replace] [--dry-run]`: import a bundle. `FILE` defaults to `-`, which reads stdin. The target is local, or generic with `--generic`. `--dry-run` shows each file with its status, the difference of every file that exists and differs, and the text of every script and shell step. Files that exist and differ are refused unless you add `--replace`. After an import into a library in git, it prints the `factory library commit` command to run.
 - `factory library commit <message> <paths...>`: commit files of the library.
 
 Local server:
@@ -326,6 +330,14 @@ The data version is 3. Run `factory migrate` after an update. It adds `worktree:
 The built-in pipeline `quick-task` ships with `worktree: false`. The steps `implement` and `user-validation` work in both kinds of pipeline. `user-validation` shows `git status` with git. Without git, it lists the files that the task changed.
 
 Two tasks of folder pipelines in one workspace can change the same files. You are in charge of this.
+
+### Share pipelines and steps
+
+Send a pipeline or a step to someone as one file.
+
+- In the pipeline editor, the "Export" button downloads `<id>.factory.json`. The "Import" button reads such a file and first shows what it would write.
+- `factory export pipeline <id> --out <id>.factory.json` makes the same file. A pipeline bundle holds its steps and scripts. Built-in steps are left out.
+- `factory import <file> --dry-run` shows the files, the differences and the code. A bundle can hold scripts and shell steps that run on your machine, so read them. Then run `factory import <file>`, with `--generic` to import into the library.
 
 ### Pipeline editor
 

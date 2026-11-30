@@ -61,6 +61,7 @@ Before any command that changes something, show what it will do and wait for the
   4. Delete only after the user confirms: `factory step delete <id> --level <level> --json`.
   5. If `library_commit` is set, offer the library commit (Library commits below) with its message and paths.
 - **Browse the catalog** (`catalog`): run `factory catalog list --json`. Show each item with its kind, category, description, status and missing requires. To install, ask generic or local, run `factory catalog install <id> --generic|--local --dry-run --json`, show the files, missing steps and any difference, then install after approval with `--with-steps` when the user accepts the missing steps, and `--replace` when the user approved a difference. For a generic install, offer the library commit.
+- **Share a pipeline or step** (`share`): to export, run `factory export pipeline|step <id> --out <id>.factory.json`. To import a bundle, ask generic or local, then first run `factory import <file> [--generic] --dry-run --json`. Show each file with its status and the warnings. Show the user the `text` of every script and every `runs_shell` step, with the warning "This code will run on this machine. Read it before importing.", and the `diff` of every `different` file. Run `factory import <file> [--generic] --json` (add `--replace` for an approved difference) only after the user approves. If `library_commit` is set, offer the library commit (Library commits below) with its message and paths.
 - **Add a backlog entry** (`backlog-add`): follow the built-in step `backlog-add`.
 - **Remove a backlog entry** (`backlog-remove`): follow the built-in step `backlog-remove`.
 - **Open dashboard** (`dashboard`): run `factory dashboard`. Show the URL it prints.
@@ -72,7 +73,7 @@ Follow the built-in step `migrate`: `factory migrate --dry-run --json`, then `fa
 
 ## Library commits
 
-After a write to the library (generic step, generic pipeline, catalog install to the library, migration, delete of a generic step):
+After a write to the library (generic step, generic pipeline, catalog install to the library, import to the library, migration, delete of a generic step):
 
 1. Show the changed files and the message `Factory library: <action> <kind> <id>`, for example `Factory library: add step create-merge-request`.
 2. Commit only after approval: `factory library commit "<message>" <paths...>`.

@@ -82,7 +82,12 @@ dt { color: var(--muted); }
 dd { margin: 0; word-break: break-word; }
 .dim { opacity: 0.5; }
 .tag { display: inline-block; border-radius: 10px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: var(--soft); background: var(--raised); margin-right: 4px; }
-#stepform { position: fixed; inset: 0; background: var(--bg); overflow: auto; padding: 20px 24px; z-index: 10; }
+#stepform, #sharebox { position: fixed; inset: 0; background: var(--bg); overflow: auto; padding: 20px 24px; z-index: 10; }
+.sharepanel { max-width: 960px; margin: 0 auto; background: var(--column); border-radius: 16px; padding: 16px; }
+.sharepanel .head { cursor: auto; }
+.sharepanel .card { cursor: auto; }
+#sharebox textarea { width: 100%; min-height: 200px; box-sizing: border-box; font-family: ui-monospace, monospace; }
+#sharebox pre { max-height: 420px; overflow: auto; }
 .formgrid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
 .formgrid > div { background: var(--column); border-radius: 16px; padding: 16px; }
 #stepform textarea { width: 100%; min-height: 280px; box-sizing: border-box; font-family: ui-monospace, monospace; }
@@ -122,6 +127,7 @@ dd { margin: 0; word-break: break-word; }
     </div>
   </div>
   <strong class="page-name">Pipeline editor</strong><span id="title" class="muted"></span>
+  <button type="button" id="import-button">Import</button>
   <span class="grow"></span>
   <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch to light mode">
     <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
@@ -149,6 +155,7 @@ dd { margin: 0; word-break: break-word; }
   </section>
 </main>
 <div id="stepform" hidden></div>
+<div id="sharebox" role="dialog" aria-modal="true" aria-labelledby="sharetitle" hidden></div>
 <script>
 const params = new URLSearchParams(location.search);
 const TOKEN = params.get("token");
@@ -162,7 +169,7 @@ const DEFAULT_LOOP_MAX = 2;
 const LOOP_MAX_LIMIT = 20;
 function readShowHidden() { try { return localStorage.getItem(SHOW_HIDDEN_KEY) === "1"; } catch (e) { return false; } }
 function saveShowHidden(value) { try { localStorage.setItem(SHOW_HIDDEN_KEY, value ? "1" : "0"); } catch (e) {} }
-const state = { steps: [], columns: [], pipelines: [], loadedLevel: null, saveLevel: "local", model: null, checkTimer: null, checkCount: 0, hasError: true, commit: null, savedPath: null, original: null, confirmReplace: false, showHidden: readShowHidden() };
+const state = { steps: [], columns: [], pipelines: [], loadedLevel: null, saveLevel: "local", model: null, checkTimer: null, checkCount: 0, hasError: true, commit: null, savedPath: null, original: null, confirmReplace: false, showHidden: readShowHidden(), library: false, share: null, shareReturn: null };
 const byId = (id) => document.getElementById(id);
 const SERVER_STOPPED = "Server stopped. Reload the editor after Start. Unsaved changes are lost.";
 function tellApp(msg) { window.webkit?.messageHandlers?.captn?.postMessage(msg); }
@@ -493,6 +500,7 @@ async function showDetail(id, position = null) {
   if (d.level !== "local") actions.append(el("button", { type: "button", onclick: () => openStepForm({ mode: "copy-local", detail: d, position }) }, "Copy to local"));
   actions.append(el("button", { type: "button", onclick: () => openStepForm({ mode: "new", detail: d, duplicate: true, position }) }, "Duplicate"));
   if (d.level !== "builtin") {
+    actions.append(el("button", { type: "button", onclick: guard(() => openExport("step", d.id)) }, "Export"));
     actions.append(el("button", { type: "button", onclick: guard(async () => {
       const plan = await api("/api/steps/" + encodeURIComponent(d.id) + "/delete/dry-run", { level: d.level });
       box.append(deletePlanBlock(d, plan));
@@ -823,6 +831,210 @@ async function deleteStep(d) {
   if (state.model) await runCheck();
 }
 
+const RUN_WARNING = "This code will run on this machine. Read it before importing.";
+function shareFrame(title) {
+  const box = byId("sharebox");
+  if (box.hidden) state.shareReturn = document.activeElement;
+  state.shareSeq = (state.shareSeq || 0) + 1;
+  state.share = null;
+  clear(box).hidden = false;
+  const panel = el("div", { class: "sharepanel" }, el("div", { class: "head" }, el("h3", { id: "sharetitle", class: "grow" }, title)));
+  box.append(panel);
+  return panel;
+}
+function closeShare() {
+  const box = byId("sharebox");
+  clear(box).hidden = true;
+  state.shareSeq = (state.shareSeq || 0) + 1;
+  state.share = null;
+  const back = state.shareReturn;
+  state.shareReturn = null;
+  if (back && back.isConnected) back.focus();
+}
+function shareError(e) {
+  if (byId("error").textContent === e.message) hideError();
+  return el("div", { class: "problem error", role: "alert" }, "Error: " + e.message);
+}
+function shareField(id, label, node) {
+  node.id = id;
+  return el("div", { class: "field" }, el("label", { for: id }, label), node);
+}
+// Resolves to the status text to show: the app saves through its own panel and replies with the path, or nothing on cancel.
+async function downloadBundle(text, filename) {
+  const app = window.webkit?.messageHandlers?.captn;
+  if (app) {
+    const path = await app.postMessage({ type: "save-file", filename, text });
+    return path ? "Saved to " + path + "." : "";
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const link = el("a", { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return "Downloading " + filename + ".";
+}
+async function copyBundle(text, status, fallback) {
+  clear(fallback);
+  try {
+    await navigator.clipboard.writeText(text);
+    status.textContent = "Copied to the clipboard.";
+  } catch (e) {
+    status.textContent = "The clipboard is not available. Copy the selected text below.";
+    const area = el("textarea", { readonly: "", "aria-label": "Bundle text" });
+    area.value = text;
+    fallback.append(area);
+    area.focus();
+    area.select();
+  }
+}
+async function openExport(kind, id) {
+  const seq = state.shareSeq || 0;
+  let result;
+  try { result = await api("/api/share/export", { kind, id }); }
+  catch (e) {
+    if (seq !== (state.shareSeq || 0) && byId("error").textContent === e.message) hideError();
+    throw e;
+  }
+  if (seq !== (state.shareSeq || 0)) return;
+  const text = JSON.stringify(result.bundle, null, 2) + "\n";
+  const panel = shareFrame("Export the " + kind + " " + id);
+  for (const w of result.warnings) panel.append(el("div", { class: "problem warning" }, "Warning: " + w));
+  const status = el("div", { class: "muted", role: "status" });
+  const fallback = el("div");
+  const download = el("button", { type: "button", class: "primary", onclick: guard(async () => {
+    status.textContent = "";
+    try { status.textContent = await downloadBundle(text, result.filename); }
+    catch (e) { status.textContent = "Error: " + e.message; }
+  }) }, "Download");
+  panel.append(el("div", { class: "muted" }, "File name: " + result.filename),
+    el("div", { class: "row" }, download,
+      el("button", { type: "button", onclick: guard(() => copyBundle(text, status, fallback)) }, "Copy"),
+      el("button", { type: "button", onclick: closeShare }, "Close")),
+    status, fallback);
+  download.focus();
+}
+function previewBlock(plan) {
+  const where = plan.target === "generic" ? "the library" : "this workspace";
+  const box = el("div", {}, el("h4", {}, "Preview: the " + plan.kind + " " + plan.id + " into " + where));
+  for (const f of plan.files) {
+    const card = el("div", { class: "card" }, el("span", { class: "tag" }, f.status), el("strong", {}, f.path),
+      f.executable ? el("span", { class: "tag" }, "executable") : "");
+    if (f.role === "script" || f.runs_shell) card.append(el("div", { class: "problem warning" }, RUN_WARNING));
+    if (f.status === "different" && f.diff) card.append(el("div", { class: "muted" }, "Difference with the file on disk"), el("pre", {}, f.diff));
+    if (typeof f.text === "string") card.append(el("div", { class: "muted" }, f.status === "new" ? "Content" : "New content"), el("pre", {}, f.text));
+    box.append(card);
+  }
+  for (const w of plan.warnings) box.append(el("div", { class: "problem warning" }, "Warning: " + w));
+  if (plan.conflicts) box.append(el("div", { class: "problem warning" }, "Some files already exist and differ. Importing replaces them."));
+  return box;
+}
+function importDoneBlock(result) {
+  const where = result.target === "generic" ? "the library" : "this workspace";
+  const box = el("div", { class: "card" }, el("div", {}, "Imported the " + result.kind + " " + result.id + " into " + where + "."));
+  if (!result.written.length) box.append(el("div", { class: "muted" }, "Every file was already the same. Nothing was written."));
+  else box.append(el("div", {}, "Written files:"), ...result.written.map((p) => el("div", { class: "muted" }, p)));
+  if (result.library_commit) {
+    const offer = commitBox(result.library_commit, () => offer.replaceWith(el("div", { class: "muted" }, "Committed to the library.")));
+    box.append(offer);
+  }
+  return box;
+}
+async function refreshAfterImport() {
+  await loadSteps();
+  state.pipelines = await api("/api/pipelines");
+  if (!byId("start").hidden) renderStart();
+  if (state.model) await runCheck();
+}
+function openImport() {
+  const panel = shareFrame("Import a pipeline or step");
+  const s = state.share = { previewed: null, plan: null, ticket: 0, busy: false };
+  const fileInput = el("input", { type: "file", accept: ".json,application/json" });
+  const text = el("textarea", { spellcheck: "false", placeholder: "Paste the bundle text, or choose its file above." });
+  const target = el("select");
+  target.append(el("option", { value: "local" }, "Local"));
+  if (state.library) target.append(el("option", { value: "generic" }, "Library"));
+  const preview = el("button", { type: "button", class: "primary" }, "Preview");
+  const cancel = el("button", { type: "button", onclick: closeShare }, "Cancel");
+  const confirm = el("button", { type: "button", class: "primary" }, "Import");
+  const result = el("div", { "aria-live": "polite" });
+  const controls = [fileInput, text, target, preview, confirm, cancel];
+  // Any edit voids the preview: the import only ever sends the text and target the user saw previewed.
+  const reset = () => { s.ticket++; s.previewed = null; s.plan = null; confirm.hidden = true; clear(result); };
+  for (const kind of ["input", "change"]) text.addEventListener(kind, reset);
+  for (const kind of ["input", "change"]) fileInput.addEventListener(kind, reset);
+  for (const kind of ["input", "change"]) target.addEventListener(kind, reset);
+  fileInput.addEventListener("change", guard(async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    const ticket = s.ticket;
+    let content;
+    try {
+      content = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+    } catch (e) {
+      if (state.share === s && ticket === s.ticket) result.append(shareError(new Error("The file could not be read as UTF-8 text.")));
+      return;
+    }
+    if (state.share !== s || ticket !== s.ticket) return;
+    text.value = content;
+    reset();
+  }));
+  preview.addEventListener("click", guard(async () => {
+    reset();
+    const ticket = s.ticket;
+    const sent = { text: text.value, target: target.value };
+    let plan;
+    try {
+      plan = await api("/api/share/import/dry-run", sent);
+    } catch (e) {
+      if (state.share === s && ticket === s.ticket) result.append(shareError(e));
+      return;
+    }
+    if (state.share !== s || ticket !== s.ticket) return;
+    s.previewed = sent;
+    s.plan = plan;
+    result.append(previewBlock(plan));
+    confirm.textContent = plan.conflicts ? "Replace and import" : "Import";
+    confirm.hidden = false;
+  }));
+  confirm.addEventListener("click", guard(async () => {
+    const previewed = s.previewed;
+    if (!previewed || state.share !== s) return;
+    // While the import runs, nothing can close the dialog: the written paths and commit offer show only once.
+    s.busy = true;
+    for (const c of controls) c.disabled = true;
+    let done;
+    try {
+      done = await api("/api/share/import", { text: previewed.text, target: previewed.target, replace: !!s.plan.conflicts });
+    } catch (e) {
+      s.busy = false;
+      for (const c of controls) c.disabled = false;
+      if (state.share !== s) return;
+      s.previewed = null;
+      confirm.hidden = true;
+      result.append(shareError(e), el("div", { class: "muted" }, "Click Preview to check the bundle again."));
+      return;
+    }
+    s.busy = false;
+    if (state.share === s) {
+      confirm.hidden = true;
+      cancel.disabled = false;
+      cancel.textContent = "Close";
+      clear(result).append(importDoneBlock(done));
+    }
+    await refreshAfterImport();
+  }));
+  confirm.hidden = true;
+  panel.append(el("p", { class: "muted" }, "Paste a bundle made with Export, or choose its .factory.json file. Preview lists every file before anything is written."),
+    shareField("share-file", "File", fileInput),
+    shareField("share-text", "Bundle text", text),
+    shareField("share-target", "Import to", target),
+    el("div", { class: "row" }, preview, cancel),
+    result,
+    el("div", { class: "row" }, confirm));
+  text.focus();
+}
+
 function changed(keepSaveResult = false) {
   if (!keepSaveResult) { state.commit = null; state.savedPath = null; }
   state.hasError = true;
@@ -853,7 +1065,10 @@ function renderSave() {
   box.append(el("div", { class: "row" }, radio("generic", "Save generic"), radio("local", localLabel)));
   const save = el("button", { type: "button", class: "primary", onclick: guard(() => savePipeline(false)) }, "Save");
   save.disabled = state.hasError;
-  box.append(save);
+  const exportButton = state.original && state.loadedLevel !== "builtin"
+    ? el("button", { type: "button", title: "Export the saved pipeline", onclick: guard(() => openExport("pipeline", state.original.id)) }, "Export")
+    : "";
+  box.append(el("div", { class: "row" }, save, exportButton));
   if (state.confirmReplace) {
     box.append(el("div", { class: "problem warning" }, "A pipeline with this id already exists at this level. Replace it?"),
       el("div", { class: "row" },
@@ -925,6 +1140,7 @@ function renderStart() {
   box.hidden = false;
   box.append(el("h3", {}, "Start"));
   box.append(el("div", { class: "row" }, el("button", { type: "button", onclick: () => openStepForm({ mode: "new" }) }, "New step")));
+  box.append(el("div", { class: "row" }, el("button", { type: "button", onclick: () => openImport() }, "Import a pipeline or step")));
   box.append(el("div", { class: "row" }, el("button", { type: "button", class: "primary", onclick: () => openModel(emptyModel(), null) }, "Create an empty pipeline")));
   const copySelect = pipelineSelect();
   const newId = el("input", { type: "text", placeholder: "new pipeline id" });
@@ -941,6 +1157,7 @@ function renderStart() {
 async function init() {
   const info = await api("/api/info");
   state.columns = info.columns;
+  state.library = !!info.library;
   setupDrop();
   await loadSteps();
   state.formData = await api("/api/step-form");
@@ -962,6 +1179,7 @@ async function init() {
   renderStart();
   if (failure) showError(failure);
   else if (params.get("new_pipeline")) openModel(emptyModel(), null);
+  if (params.get("import")) openImport();
 }
 const THEME_KEY = "factory.theme";
 function themeLabel() {
@@ -977,6 +1195,8 @@ byId("theme-toggle").addEventListener("click", () => {
   themeLabel();
 });
 window.addEventListener("storage", (e) => { if (e.key === THEME_KEY || e.key === "factory.palette") { applyStoredTheme(); themeLabel(); } });
+byId("import-button").addEventListener("click", () => openImport());
+byId("sharebox").addEventListener("keydown", (e) => { if (e.key === "Escape" && !state.share?.busy) closeShare(); });
 themeLabel();
 init().catch(() => {});
 </script>

@@ -40,6 +40,20 @@ def scripts_of(step):
     return [(step.path.parent / name).resolve() for name in SCRIPT_REF_RE.findall(step.body)]
 
 
+def referenced_names(manifest, body):
+    names = []
+    texts = []
+    if manifest.get("type") == "command":
+        texts.append(body)
+    if isinstance(manifest.get("done_check"), str):
+        texts.append(manifest["done_check"])
+    for text in texts:
+        for name in SCRIPT_REF_RE.findall(text):
+            if name not in names:
+                names.append(name)
+    return names
+
+
 def script_files(reg, target):
     step_files = {s.path.resolve() for variants in reg.variants.values() for s in variants}
     others = [s for variants in reg.variants.values() for s in variants if s.path.resolve() != target.path.resolve()]
