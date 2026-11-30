@@ -271,5 +271,44 @@ def test_closing_the_picker_renders_what_a_poll_skipped():
     toggle = PAGE[PAGE.index('byId("ws-picker").addEventListener("toggle"'):]
     toggle = toggle[:toggle.index("\n});")]
     assert "state.renaming = null;" in toggle
-    assert "if (state.staleGen === state.generation && !menuOpen()) render();" in toggle
+    assert "if (state.staleGen === state.generation && !menuOpen() && !modalOpen()) render();" in toggle
     assert "renderWorkspaceButton();" in toggle and "renderWorkspacePicker(true);" in toggle
+
+
+def test_row_menus_are_fixed_and_flip_up():
+    assert "function placeRowMenu(details)" in PAGE and "function closeRowMenus()" in PAGE
+    assert "#ws-list .more .menu { position: fixed; z-index: 17; }" in PAGE
+    menu = PAGE[PAGE.index("function workspaceMenu("):PAGE.index("function renameField(")]
+    assert '"toggle"' in menu and "placeRowMenu(" in menu
+
+
+def test_row_menus_close_on_list_scroll_and_resize():
+    assert 'byId("ws-list").addEventListener("scroll", closeRowMenus' in PAGE
+    assert 'window.addEventListener("resize", closeRowMenus' in PAGE
+
+
+def test_page_scroll_closes_the_picker():
+    assert 'window.addEventListener("scroll", closePicker' in PAGE
+
+
+def test_picker_spans_the_screen_on_phones():
+    phone = PAGE[PAGE.index("@media (max-width: 600px) {"):]
+    phone = phone[:phone.index("\n}")]
+    assert "#ws-picker .ws-panel { position: fixed; top: var(--ws-top, 120px); left: 16px; right: 16px; width: auto; max-width: none; }" in phone
+    assert "function placeWorkspacePanel()" in PAGE
+    assert "--ws-room" in PAGE[PAGE.index("function placeWorkspacePanel()"):][:500]
+
+
+def test_closing_the_picker_does_not_render_under_a_modal():
+    toggle = PAGE[PAGE.index('byId("ws-picker").addEventListener("toggle"'):]
+    toggle = toggle[:toggle.index("\n});")]
+    assert "if (state.staleGen === state.generation && !menuOpen() && !modalOpen()) render();" in toggle
+
+
+def test_rename_end_returns_focus_to_the_row():
+    assert '"data-ws": ws.id' in PAGE
+    rename = PAGE[PAGE.index("function renameField("):PAGE.index("function workspaceRow(")]
+    assert rename.count("focusWorkspaceName(ws.id)") == 2
+    blur = rename[rename.index('addEventListener("blur"'):]
+    assert "focusWorkspaceName" not in blur
+    assert "CSS.escape" in PAGE[PAGE.index("function focusWorkspaceName("):][:300]
