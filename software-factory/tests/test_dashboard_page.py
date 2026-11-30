@@ -135,7 +135,7 @@ def test_workspace_button_labels():
 
 
 def test_workspace_button_truncates_long_names():
-    assert "#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }" in PAGE
+    assert "#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; }" in PAGE
 
 
 def test_workspace_list_scrolls_and_add_stays_visible():
@@ -353,7 +353,7 @@ def test_final_fixes_picker_focus_and_aria():
 
 
 def test_final_fixes_initial_button_and_replace_after_rename():
-    assert '<summary id="ws-button" aria-label="Choose a workspace"><span class="ws-current">Workspaces</span><span aria-hidden="true">▾</span></summary>' in PAGE
+    assert '<summary id="ws-button" aria-label="Choose a workspace"><span class="ws-text"><span class="ws-label">Workspace</span><span class="ws-current">Workspaces</span></span><span class="ws-chev" aria-hidden="true">▾</span></summary>' in PAGE
     fn = func_src("renameField")
     assert 'if (byId("ws-picker").open) placeWorkspacePanel();' in fn
     assert fn.index("renderWorkspacePicker(true);\n    if (byId") < fn.index("focusWorkspaceName(ws.id);\n  });\n  input.addEventListener(\"blur\"")
@@ -369,3 +369,16 @@ def test_rename_blur_keeps_the_pending_click_target():
     assert "function workspaceNameButton(ws)" in PAGE
     row = PAGE[PAGE.index("function workspaceRow("):PAGE.index("function renderWorkspacePicker(")]
     assert "workspaceNameButton(ws)" in row
+
+
+def test_workspace_button_is_a_card_between_logo_and_tabs():
+    header = header_html()
+    assert header.index('class="brand"') < header.index('id="ws-picker"') < header.index('<nav aria-label="Views">')
+    # A 52px card with squarer corners, unlike the pill menus and the folder tabs.
+    assert "#ws-picker > summary { gap: 12px; height: 52px; min-width: 200px; max-width: 340px; padding: 0 12px 0 14px; border-radius: 10px; letter-spacing: normal; font-weight: 400; }" in PAGE
+    assert "#ws-button .ws-label { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }" in PAGE
+    assert "#ws-button .ws-chev { align-self: stretch; display: grid; place-items: center; padding-left: 10px; border-left: 1px solid var(--panel-line); font-size: 12px; color: var(--muted); }" in PAGE
+    fn = func_src("renderWorkspaceButton")
+    assert 'el("span", { class: "ws-text" }, el("span", { class: "ws-label" }, "Workspace"), el("span", { class: "ws-current" }, ws ? ws.name : "No workspace"))' in fn
+    assert 'el("span", { class: "ws-chev", "aria-hidden": "true" }, "▾")' in fn
+    assert fn.index('class: "ws-text"') < fn.index("count badge") < fn.index('class: "ws-chev"')
