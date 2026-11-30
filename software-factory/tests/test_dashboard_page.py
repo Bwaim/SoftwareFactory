@@ -287,8 +287,26 @@ def test_row_menus_close_on_list_scroll_and_resize():
     assert 'window.addEventListener("resize", closeRowMenus' in PAGE
 
 
-def test_page_scroll_closes_the_picker():
-    assert 'window.addEventListener("scroll", closePicker' in PAGE
+def test_page_scroll_closes_the_picker_unless_renaming():
+    assert 'window.addEventListener("scroll", onPageScroll, { passive: true });' in PAGE
+    body = PAGE[PAGE.index("function onPageScroll()"):][:120]
+    assert "if (state.renaming) return;" in body and "closePicker();" in body
+
+
+def test_row_menu_and_panel_use_the_viewport_without_scrollbar():
+    for name in ("function placeRowMenu(", "function placeWorkspacePanel("):
+        body = PAGE[PAGE.index(name):][:700]
+        body = body[:body.index("\n}\n")]
+        assert "innerWidth" not in body.replace("documentElement.clientWidth", "")
+        assert "innerHeight" not in body.replace("documentElement.clientHeight", "")
+        assert "document.documentElement.client" in body
+
+
+def test_resize_replaces_the_panel_when_open():
+    assert "function onPageResize()" in PAGE
+    body = PAGE[PAGE.index("function onPageResize()"):][:200]
+    assert "closeRowMenus();" in body and "placeWorkspacePanel();" in body
+    assert 'window.addEventListener("resize", onPageResize);' in PAGE
 
 
 def test_picker_spans_the_screen_on_phones():

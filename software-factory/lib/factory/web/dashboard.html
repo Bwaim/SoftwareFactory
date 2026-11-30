@@ -695,10 +695,10 @@ function placeRowMenu(details) {
   const menu = details.querySelector(".menu");
   const r = details.querySelector("summary").getBoundingClientRect();
   const h = menu.offsetHeight;
-  menu.style.right = (innerWidth - r.right) + "px";
+  menu.style.right = (document.documentElement.clientWidth - r.right) + "px";
   menu.style.left = "auto";
-  if (r.bottom + 4 + h <= innerHeight) { menu.style.top = (r.bottom + 4) + "px"; menu.style.bottom = "auto"; }
-  else { menu.style.bottom = (innerHeight - r.top + 4) + "px"; menu.style.top = "auto"; }
+  if (r.bottom + 4 + h <= document.documentElement.clientHeight) { menu.style.top = (r.bottom + 4) + "px"; menu.style.bottom = "auto"; }
+  else { menu.style.bottom = (document.documentElement.clientHeight - r.top + 4) + "px"; menu.style.top = "auto"; }
 }
 function closeRowMenus() { for (const d of document.querySelectorAll("#ws-list details.more[open]")) d.open = false; }
 function focusWorkspaceName(id) {
@@ -752,7 +752,7 @@ function placeWorkspacePanel() {
   const r = byId("ws-button").getBoundingClientRect();
   const picker = byId("ws-picker");
   picker.style.setProperty("--ws-top", `${Math.round(r.bottom + 4)}px`);
-  picker.style.setProperty("--ws-room", `${Math.max(160, Math.round(innerWidth - r.left - 16))}px`);
+  picker.style.setProperty("--ws-room", `${Math.max(160, Math.round(document.documentElement.clientWidth - r.left - 16))}px`);
 }
 byId("ws-picker").addEventListener("toggle", () => {
   if (byId("ws-picker").open) { placeWorkspacePanel(); return; }
@@ -1985,8 +1985,16 @@ refresh(true);
 setInterval(refresh, REFRESH_MS);
 checkUpdate();
 byId("ws-list").addEventListener("scroll", closeRowMenus, { passive: true });
-window.addEventListener("resize", closeRowMenus);
-window.addEventListener("scroll", closePicker, { passive: true });
+function onPageResize() {
+  closeRowMenus();
+  if (byId("ws-picker").open) placeWorkspacePanel();
+}
+function onPageScroll() {
+  if (state.renaming) return;
+  closePicker();
+}
+window.addEventListener("resize", onPageResize);
+window.addEventListener("scroll", onPageScroll, { passive: true });
 setInterval(checkUpdate, UPDATE_CHECK_MS);
 setInterval(() => { for (const n of document.querySelectorAll("[data-next-check]")) n.textContent = countdownText(n.dataset.nextCheck); }, 1000);
 </script>
