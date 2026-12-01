@@ -219,6 +219,14 @@ def test_server_serves_the_vendored_terminal_files(inited):
         inited.factory("server", "stop", check=False)
 
 
+def test_dashboard_terminal_maps_mac_shortcuts():
+    for text in ("attachCustomKeyEventHandler(onLiveKey)", "const LIVE_KEYS", 'key: "ArrowLeft", meta: true', r'send: "\x01"',
+                 r'send: "\x05"', r'send: "\x1bb"', r'send: "\x1bf"', r'send: "\x15"', r'send: "\x17"', r'send: "\x1bd"',
+                 r'send: "\x1f"', r'send: "\x1b\r"', r'send: "\x0c"', "term.clear()", "term.selectAll()", "ctrlKey"):
+        assert text in PAGE, text
+    assert "scrollToTop" not in PAGE
+
+
 def test_dashboard_page_has_the_live_terminal():
     for text in ('id="live-host"', "/static/xterm.js", "/attach/stream`", "/attach/input`", "/attach/resize`", "toggleTask("):
         assert text in PAGE

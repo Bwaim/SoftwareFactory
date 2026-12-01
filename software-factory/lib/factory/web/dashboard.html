@@ -1933,6 +1933,7 @@ async function startLive() {
   fit.fit();
   Object.assign(L, { term, fit, size: `${term.cols}x${term.rows}` });
   term.onData(queueLive);
+  term.attachCustomKeyEventHandler(onLiveKey);
   L.observer = new ResizeObserver(scheduleFit);
   L.observer.observe(byId("live-host"));
   try {
@@ -1975,6 +1976,34 @@ async function streamLive(id, term) {
     }
   } catch (e) { if (ctrl.signal.aborted) return; }
   if (!ctrl.signal.aborted) liveEnded("The connection closed.");
+}
+/** macOS editing shortcuts for the live terminal: the bytes are the readline/Emacs keys the session's client understands. Every modifier is matched exactly. */
+const LIVE_KEYS = [
+  { key: "ArrowLeft", meta: true, alt: false, shift: false, send: "\x01" },
+  { key: "ArrowRight", meta: true, alt: false, shift: false, send: "\x05" },
+  { key: "ArrowLeft", meta: false, alt: true, shift: false, send: "\x1bb" },
+  { key: "ArrowRight", meta: false, alt: true, shift: false, send: "\x1bf" },
+  { key: "Backspace", meta: true, alt: false, shift: false, send: "\x15" },
+  { key: "Backspace", meta: false, alt: true, shift: false, send: "\x17" },
+  { key: "Delete", meta: false, alt: true, shift: false, send: "\x1bd" },
+  { key: "z", meta: true, alt: false, shift: false, send: "\x1f" },
+  { key: "Enter", meta: false, alt: false, shift: true, send: "\x1b\r" },
+  { key: "k", meta: true, alt: false, shift: false, run: (term) => term.clear(), send: "\x0c" },
+  { key: "a", meta: true, alt: false, shift: false, run: (term) => term.selectAll() },
+];
+function liveKey(event) {
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  return LIVE_KEYS.find((row) => row.key === key && row.meta === event.metaKey && row.alt === event.altKey && row.shift === event.shiftKey && event.ctrlKey === false);
+}
+function onLiveKey(event) {
+  const row = liveKey(event);
+  if (!row) return true;
+  if (event.type === "keydown") {
+    event.preventDefault();
+    if (row.run) row.run(state.live.term);
+    if (row.send) queueLive(row.send);
+  }
+  return false;
 }
 function queueLive(data) {
   const L = state.live;
