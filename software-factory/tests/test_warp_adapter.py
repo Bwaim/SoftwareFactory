@@ -28,10 +28,10 @@ def warp_env(tmp_path, monkeypatch, origin_repo):
     monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_TMUX_LOG", str(log))
     monkeypatch.setenv("FACTORY_WARP_TAB_CONFIGS", str(tmp_path / "tab_configs"))
-    monkeypatch.setattr(warp, "START_WAIT_SECONDS", 0.3)
-    monkeypatch.setattr(warp, "START_POLL_SECONDS", 0.05)
-    monkeypatch.setattr(warp, "PASTE_SETTLE_SECONDS", 0)
-    monkeypatch.setattr(warp, "WAIT_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(WarpAdapter, "START_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr(WarpAdapter, "START_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(WarpAdapter, "PASTE_SETTLE_SECONDS", 0)
+    monkeypatch.setattr(WarpAdapter, "WAIT_POLL_SECONDS", 0.05)
     adapter = WarpAdapter(repo.load_ctx(cwd=origin_repo))
     calls = lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
     return adapter, calls, tmp_path / "tab_configs"
@@ -57,7 +57,7 @@ def test_start_runs_claude_in_tmux_and_opens_a_warp_tab(warp_env, origin_repo):
 
 def test_start_returns_as_soon_as_the_first_prompt_hook_fired(warp_env, origin_repo, monkeypatch):
     adapter, calls, _ = warp_env
-    monkeypatch.setattr(warp, "START_WAIT_SECONDS", 30)
+    monkeypatch.setattr(WarpAdapter, "START_WAIT_SECONDS", 30)
     session_activity.record(adapter.ctx, SID, "prompt")
     adapter.start_session("t1", origin_repo, "p", ARGS)
     assert len(tmux_calls(calls, "capture-pane")) == 1
