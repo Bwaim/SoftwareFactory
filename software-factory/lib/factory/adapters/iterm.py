@@ -186,7 +186,7 @@ class ItermAdapter(TmuxAdapter):
         new, extra = super().rename(handle, name)
         try:
             self.osascript(RENAME, handle.get("iterm_session") or "", handle["agent"], name,
-                           *self.client_ttys(handle))
+                           *self.client_ttys(new))
         except AdapterError:
             pass
         return new, extra

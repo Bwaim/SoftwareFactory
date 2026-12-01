@@ -31,7 +31,7 @@ The factory needs these tools. The install script lists them, and it can install
 
 Mandatory:
 
-- Xcode Command Line Tools (macOS): git, and swiftc for Warp notifications. Install them with `xcode-select --install`.
+- Xcode Command Line Tools (macOS): git, and swiftc for Warp and iTerm notifications. Install them with `xcode-select --install`.
 - Homebrew: it installs the other tools. See https://brew.sh.
 - `uv`: it runs the factory (Python). Install it with `brew install uv`.
 - Claude Code: it runs each task. Install it with `brew install --cask claude-code`.

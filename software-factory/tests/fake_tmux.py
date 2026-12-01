@@ -61,6 +61,9 @@ elif command == "capture-pane":
     sys.stdout.write(os.environ.get("FAKE_TMUX_SCREEN", "> \n"))
 elif command == "list-clients":
     if "#{client_tty}" in args:
+        if target() not in names:
+            sys.stderr.write("can't find session\n")
+            sys.exit(1)
         sys.stdout.write(os.environ.get("FAKE_TMUX_CLIENT_TTYS", ""))
     else:
         sys.stdout.write(os.environ.get("FAKE_TMUX_CLIENTS", ""))
