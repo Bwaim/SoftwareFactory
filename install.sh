@@ -62,6 +62,15 @@ has_warp() {
   fi
 }
 
+has_iterm() {
+  on_macos || return 1
+  if [ -n "${FACTORY_INSTALL_ITERM_APP:-}" ]; then
+    [ -d "$FACTORY_INSTALL_ITERM_APP" ]
+  else
+    [ -d /Applications/iTerm.app ] || [ -d "$HOME/Applications/iTerm.app" ]
+  fi
+}
+
 has_tmux() {
   command -v tmux >/dev/null 2>&1
 }
@@ -90,6 +99,7 @@ item_name() {
     claude) echo "Claude Code" ;;
     herdr) echo "Herdr" ;;
     warp) echo "Warp" ;;
+    iterm) echo "iTerm" ;;
     *) echo "$1" ;;
   esac
 }
@@ -111,6 +121,7 @@ install_command() {
       else echo "brew install herdr"; fi
       ;;
     warp) echo "brew install --cask warp" ;;
+    iterm) echo "brew install --cask iterm2" ;;
     tmux | gh | glab) echo "brew install $1" ;;
   esac
 }
@@ -122,7 +133,7 @@ item_use() {
     git) use="task worktrees" ;;
     uv) use="runs the factory (Python)" ;;
     claude) use="runs each task" ;;
-    herdr | warp) use="shows each task in a tab" ;;
+    herdr | warp | iterm) use="shows each task in a tab" ;;
     tmux) use="keeps each task session running" ;;
     gh) use="GitHub steps of the catalog" ;;
     glab) use="GitLab steps of the catalog" ;;
@@ -141,6 +152,7 @@ item_found() {
     clt) xcode-select -p >/dev/null 2>&1 </dev/null ;;
     brew) [ -n "$(brew_path)" ] ;;
     warp) has_warp ;;
+    iterm) has_iterm ;;
     *) command -v "$1" >/dev/null 2>&1 ;;
   esac
 }
@@ -165,11 +177,11 @@ is_selected() {
 }
 
 build_list() {
-  if [ "$terminal" = warp ]; then terminal_items="warp tmux"; else terminal_items=herdr; fi
+  if [ "$terminal" = warp ] || [ "$terminal" = iterm ]; then terminal_items="$terminal tmux"; else terminal_items=herdr; fi
   if [ "$os_name" = Linux ]; then
     mandatory_items="git brew uv claude herdr"
     optional_items="gh glab"
-  elif [ "$intel_mac" = 1 ] && [ "$terminal" != warp ]; then
+  elif [ "$intel_mac" = 1 ] && [ "$terminal" != warp ] && [ "$terminal" != iterm ]; then
     mandatory_items="clt uv claude herdr"
     optional_items="brew gh glab"
   else
@@ -305,24 +317,25 @@ brew_path_hint() {
 }
 
 ask_terminal() {
-  if has_herdr; then default=1; elif has_warp; then default=2; else default=3; fi
+  if has_herdr; then default=1; elif has_warp; then default=2; elif has_iterm; then default=3; else default=4; fi
   printf '\nCAPTN runs each task in a multi-terminal tool.\n'
   if on_macos; then
-    printf 'Which one do you already have?\n  1) Herdr%s\n  2) Warp%s, with tmux\n  3) None of them\n' "$(found has_herdr)" "$(found has_warp)"
+    printf 'Which one do you already have?\n  1) Herdr%s\n  2) Warp%s, with tmux\n  3) iTerm%s, with tmux\n  4) None of them\n' "$(found has_herdr)" "$(found has_warp)" "$(found has_iterm)"
     ask "Choice [$default]: " "$default"
   else
     printf 'Herdr is the one that works on Linux.\n'
-    if has_herdr; then answer=1; else answer=3; fi
+    if has_herdr; then answer=1; else answer=4; fi
   fi
   case "$answer" in
     1) terminal=herdr ;;
     2) terminal=warp ;;
+    3) terminal=iterm ;;
     *)
       terminal=herdr
       if on_macos; then
-        printf 'Which one would you like to install to use with CAPTN?\n  1) Herdr: https://herdr.dev\n  2) Warp with tmux: https://www.warp.dev\n'
+        printf 'Which one would you like to install to use with CAPTN?\n  1) Herdr: https://herdr.dev\n  2) Warp with tmux: https://www.warp.dev\n  3) iTerm with tmux: https://iterm2.com\n'
         ask "Choice [1]: " 1
-        if [ "$answer" = 2 ]; then terminal=warp; fi
+        if [ "$answer" = 2 ]; then terminal=warp; elif [ "$answer" = 3 ]; then terminal=iterm; fi
       fi
       ;;
   esac
@@ -335,23 +348,24 @@ save_terminal() {
 }
 
 saved_terminal() {
-  has_herdr || has_warp || return 0
+  has_herdr || has_warp || has_iterm || return 0
   saved=$(cat "$config_dir/terminal" 2>/dev/null || true)
   case "$saved" in
     herdr) echo herdr ;;
     warp) if on_macos; then echo warp; fi ;;
+    iterm) if on_macos; then echo iterm; fi ;;
   esac
 }
 
 choose_terminal() {
   terminal=${FACTORY_INSTALL_TERMINAL:-}
   case "$terminal" in
-    herdr | warp) ;;
+    herdr | warp | iterm) ;;
     "")
       terminal=$(saved_terminal)
       if [ -z "$terminal" ] && [ "$interactive" = 1 ]; then ask_terminal; fi
       ;;
-    *) fail "FACTORY_INSTALL_TERMINAL must be herdr or warp." ;;
+    *) fail "FACTORY_INSTALL_TERMINAL must be herdr, warp or iterm." ;;
   esac
 }
 
@@ -361,14 +375,18 @@ finish_terminal() {
       return 0
     elif has_warp; then
       terminal=warp
+    elif has_iterm; then
+      terminal=iterm
     else
-      printf 'factory install: No terminal tool found. Tasks need Herdr (https://herdr.dev) or, on macOS, Warp with tmux (https://www.warp.dev). Run the install script in a terminal to choose one.\n' >&2
+      printf 'factory install: No terminal tool found. Tasks need Herdr (https://herdr.dev) or, on macOS, Warp or iTerm with tmux (https://www.warp.dev, https://iterm2.com). Run the install script in a terminal to choose one.\n' >&2
       return 0
     fi
   fi
   save_terminal
   if [ "$terminal" = warp ] && { ! has_warp || ! has_tmux; }; then
     printf 'factory install: Warp and tmux are needed for tasks. Install them from https://www.warp.dev and with brew install tmux.\n' >&2
+  elif [ "$terminal" = iterm ] && { ! has_iterm || ! has_tmux; }; then
+    printf 'factory install: iTerm and tmux are needed for tasks. Install them from https://iterm2.com and with brew install tmux.\n' >&2
   elif [ "$terminal" = herdr ] && ! has_herdr; then
     printf 'factory install: herdr is not on PATH. Tasks need it to start. Install it from https://herdr.dev\n' >&2
   fi
