@@ -2003,6 +2003,7 @@ function liveKey(event) {
   return LIVE_KEYS.find((row) => row.key === key && row.meta === event.metaKey && row.alt === event.altKey && row.shift === event.shiftKey && event.ctrlKey === false);
 }
 function onLiveKey(event) {
+  if (event.isComposing) return true;
   const row = liveKey(event);
   if (!row) return true;
   if (event.type === "keydown") {

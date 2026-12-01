@@ -60,7 +60,10 @@ elif command == "rename-session":
 elif command == "capture-pane":
     sys.stdout.write(os.environ.get("FAKE_TMUX_SCREEN", "> \n"))
 elif command == "list-clients":
-    sys.stdout.write(os.environ.get("FAKE_TMUX_CLIENTS", ""))
+    if "#{client_tty}" in args:
+        sys.stdout.write(os.environ.get("FAKE_TMUX_CLIENT_TTYS", ""))
+    else:
+        sys.stdout.write(os.environ.get("FAKE_TMUX_CLIENTS", ""))
 elif command == "display-message":
     sys.stdout.write(os.environ.get("FAKE_TMUX_PATH", "/tmp") + "\n")
 elif command in ("send-keys", "load-buffer", "paste-buffer"):

@@ -128,7 +128,7 @@ install_command() {
 
 item_use() {
   case "$1" in
-    clt) use="git, and swiftc for Warp notifications" ;;
+    clt) use="git, and swiftc for Warp and iTerm notifications" ;;
     brew) use="installs the other tools" ;;
     git) use="task worktrees" ;;
     uv) use="runs the factory (Python)" ;;

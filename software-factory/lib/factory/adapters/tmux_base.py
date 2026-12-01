@@ -45,7 +45,7 @@ class TmuxAdapter(Adapter):
     WAIT_POLL_SECONDS = 1
 
     def capabilities(self):
-        # No "focused": tmux knows whether a Warp tab is attached, not whether that tab is in front.
+        # No "focused": tmux knows whether a terminal tab is attached, not whether that tab is in front.
         return {"send_prompt", "focus", "state", "wait_idle", "notify", "rename", "attach"}
 
     def tmux_path(self):
@@ -161,7 +161,7 @@ class TmuxAdapter(Adapter):
     def rename(self, handle, name):
         self.require_owned(handle)
         self.tmux("rename-session", "-t", self.target(handle), name)
-        # A terminal tab already open keeps its first name: it cannot be renamed from outside.
+        # Subclasses rename the tab of their terminal, when that terminal allows it.
         return {**handle, "agent": name}, []
 
     def state(self, handle):

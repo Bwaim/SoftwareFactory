@@ -91,6 +91,52 @@ def test_focus_selects_the_existing_tab(iterm_env, origin_repo):
     assert ["open", "-a", "iTerm"] not in calls()
 
 
+def test_focus_passes_the_client_ttys(iterm_env, origin_repo, monkeypatch):
+    adapter, calls = iterm_env
+    handle = adapter.start_session("t1", origin_repo, "p", ARGS)
+    monkeypatch.setenv("FAKE_TMUX_CLIENT_TTYS", "/dev/ttys004\n/dev/ttys009\n")
+    adapter.focus(handle)
+    assert osa_calls(calls)[-1][3:] == ["w0t1p0:ABC", "t1", "/dev/ttys004", "/dev/ttys009"]
+    assert "tty of s" in osa_calls(calls)[-1][2]
+    assert any("#{client_tty}" in c for c in tmux_calls(calls, "list-clients"))
+
+
+def test_focus_failure_carries_the_automation_hint(iterm_env, origin_repo, monkeypatch):
+    adapter, _ = iterm_env
+    handle = adapter.start_session("t1", origin_repo, "p", ARGS)
+    monkeypatch.setenv("FAKE_OSASCRIPT_EXIT", "1")
+    with pytest.raises(AdapterError, match="Automation"):
+        adapter.focus(handle)
+
+
+def test_osascript_timeout_and_oserror_become_adapter_errors(iterm_env, monkeypatch):
+    adapter, _ = iterm_env
+
+    def run(exc):
+        def fake(*a, **k):
+            assert k["timeout"] == 30
+            raise exc
+        return fake
+    monkeypatch.setattr(iterm.subprocess, "run", run(iterm.subprocess.TimeoutExpired("osascript", 30)))
+    with pytest.raises(AdapterError, match="osascript timed out."):
+        adapter.osascript("x")
+    monkeypatch.setattr(iterm.subprocess, "run", run(OSError("nope")))
+    with pytest.raises(AdapterError, match="osascript could not run: nope"):
+        adapter.osascript("x")
+
+
+def test_show_still_raises_the_tab_error_when_cleanup_fails(iterm_env, origin_repo, monkeypatch):
+    adapter, _ = iterm_env
+    handle = adapter.start_session("t1", origin_repo, "p", ARGS)
+    monkeypatch.setattr(ItermAdapter, "open_tab", lambda self, h: (_ for _ in ()).throw(AdapterError("tab error")))
+
+    def boom(self, h, stop=True):
+        raise AdapterError("close error")
+    monkeypatch.setattr(ItermAdapter, "close", boom)
+    with pytest.raises(AdapterError, match="tab error"):
+        adapter.show(handle, origin_repo)
+
+
 def test_focus_reopens_a_closed_tab(iterm_env, origin_repo, monkeypatch):
     adapter, calls = iterm_env
     handle = adapter.start_session("t1", origin_repo, "p", ARGS)
@@ -126,6 +172,10 @@ def test_rename_renames_tmux_and_the_iterm_session(iterm_env, origin_repo, monke
     new, extra = adapter.rename(handle, "t2")
     assert (new, extra) == ({**handle, "agent": "t2"}, [])
     assert osa_calls(calls)[-1][3:] == ["w0t1p0:ABC", "t1", "t2"]
+    monkeypatch.setenv("FAKE_TMUX_CLIENT_TTYS", "/dev/ttys004\n")
+    adapter.rename(new, "t2b")
+    assert osa_calls(calls)[-1][3:] == ["w0t1p0:ABC", "t2", "t2b", "/dev/ttys004"]
+    new = {**new, "agent": "t2b"}
     monkeypatch.setenv("FAKE_OSASCRIPT_EXIT", "1")
     assert adapter.rename(new, "t3")[0]["agent"] == "t3"
 

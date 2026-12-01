@@ -27,6 +27,7 @@ def toml_string(text):
 
 
 class WarpAdapter(TmuxAdapter):
+    # A Warp tab already open keeps its first name: it cannot be renamed from outside (rename only renames the tmux session).
     name = "warp"
     front_app = WARP_APP
 

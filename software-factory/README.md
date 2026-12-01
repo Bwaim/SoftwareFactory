@@ -35,7 +35,7 @@ Mandatory:
 - Homebrew: it installs the other tools. See https://brew.sh.
 - `uv`: it runs the factory (Python). Install it with `brew install uv`.
 - Claude Code: it runs each task. Install it with `brew install --cask claude-code`.
-- A terminal tool: Herdr (`brew install herdr`, the default), Warp (`brew install --cask warp`) or iTerm (`brew install --cask iterm2`), each with tmux (`brew install tmux`). See [Terminal: Herdr, Warp or iTerm](#terminal-herdr-warp-or-iterm).
+- A terminal tool: Herdr (`brew install herdr`, the default), or Warp (`brew install --cask warp`) or iTerm (`brew install --cask iterm2`), each with tmux (`brew install tmux`). See [Terminal: Herdr, Warp or iTerm](#terminal-herdr-warp-or-iterm).
 - git (Linux): only for pipelines with `worktree: true`. Install it with your package manager. Each repository can have an `origin` remote, but it is optional.
 
 Optional:
@@ -145,10 +145,12 @@ Warp adapter:
 
 iTerm adapter:
 
-- `tmux -L captn new-session`, `has-session`, `kill-session`, `rename-session` (same as Warp)
-- `tmux -L captn capture-pane`, `send-keys`, `load-buffer`, `paste-buffer`, `list-clients`, `display-message`, `attach-session` (same as Warp)
-- `osascript` (open the iTerm tab, find it, rename it)
+- `tmux -L captn new-session`, `has-session`, `kill-session`, `rename-session`
+- `tmux -L captn capture-pane`, `send-keys`, `load-buffer`, `paste-buffer`, `attach-session`
+- `tmux -L captn list-clients` (to see whether a tab is attached, and the tty of the iTerm tab)
+- `osascript` (open the iTerm tab, find it by id, tty or name, rename it)
 - `open -a iTerm`, `open -Ra iTerm`
+- The CAPTN Dashboard Notifier app, `swiftc`, `codesign` and `osascript` for notifications (same as Warp)
 
 ## Terminal: Herdr, Warp or iTerm
 
@@ -171,11 +173,12 @@ With **iTerm** (macOS only):
 
 - Like Warp, Claude runs in a tmux session that the factory owns (`tmux -L captn`), and iTerm only shows it. tmux must be installed (`brew install tmux`).
 - At launch the factory starts `claude` in a detached tmux session named after the task, in the task worktree. Then an AppleScript (`osascript`) opens an iTerm tab that attaches to the session. The tab has the task name.
-- Closing the iTerm tab does not stop Claude. **Focus a task** finds the tab (by its id, then by its name) and brings it to the front. When you closed it, the factory opens a new tab. If that fails, Claude keeps running.
+- Closing the iTerm tab does not stop Claude. **Focus a task** finds the tab (by its id, then by the tty of the tmux client, then by its name) and brings it to the front. When you closed it, the factory opens a new tab. If that fails, Claude keeps running.
 - If the tab cannot be opened at launch, the factory ends the tmux session and reports the error.
 - Renaming a task renames the tmux session and the iTerm tab.
 - Working or idle comes from the factory's Claude hooks, as with Warp.
 - Close, pause and delete stop Claude and end the tmux session. The iTerm tab then closes.
+- Notifications go through the CAPTN Dashboard Notifier app, as with Warp (see above), and fall back to `osascript` the same way.
 - The first time, macOS asks whether to allow controlling iTerm. Click **OK**. If you clicked **Don't Allow**, turn it on in **System Settings › Privacy & Security › Automation**.
 - To look at a session by hand: `tmux -L captn ls`, then `tmux -L captn attach -t <name>`.
 
@@ -603,7 +606,7 @@ The terminal is a real terminal, attached to the session:
   | `⌥Delete` (forward delete) | Delete the word after the cursor |
   | `⌘Z` | Undo in the prompt |
   | `⇧Enter` | New line without sending |
-  | `⌘K` | Clear the terminal |
+  | `⌘K` | Clear the terminal and redraw the screen |
   | `⌘A` | Select all of the terminal |
 - One terminal per task is shared by every open page. A new page gets the last 256 KB of output first.
 - A terminal nobody watches closes after 30 seconds. At most 8 are open at once.
@@ -611,6 +614,7 @@ The terminal is a real terminal, attached to the session:
 - Typing clears "May wait for you". The timeline shows "Opened the live terminal" once per task, the first time; not each key, and not each restart.
 - It needs a live session and a terminal adapter with `attach`. Otherwise the terminal says why.
 - Escape inside the terminal never closes the panel.
+- If your `~/.tmux.conf` sets the tmux prefix to Ctrl-A, `⌘←` (which sends Ctrl-A) acts as the tmux prefix with Warp and iTerm.
 
 #### Launch form
 

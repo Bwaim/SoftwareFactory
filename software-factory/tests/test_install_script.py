@@ -218,6 +218,7 @@ def test_asks_and_keeps_the_warp_already_installed(release, env, work):
 def test_asks_and_keeps_the_iterm_already_installed(release, env, work):
     (work / "iTerm.app").mkdir(); write_stub(work / "fake bin/tmux", "exit 0")
     r = run_with_answers({**env, "FACTORY_INSTALL_ITERM_APP": str(work / "iTerm.app")}, work, "3", "")
+    assert r.returncode == 0, r.stderr
     assert "3) iTerm (found), with tmux" in r.stdout and "Choice [3]: " in r.stdout
     assert saved_terminal(env) == "iterm" and "needed for tasks" not in r.stderr
 

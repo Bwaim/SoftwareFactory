@@ -229,7 +229,8 @@ def test_dashboard_terminal_opens_http_links_on_click():
 def test_dashboard_terminal_maps_mac_shortcuts():
     for text in ("attachCustomKeyEventHandler(onLiveKey)", "const LIVE_KEYS", 'key: "ArrowLeft", meta: true', r'send: "\x01"',
                  r'send: "\x05"', r'send: "\x1bb"', r'send: "\x1bf"', r'send: "\x15"', r'send: "\x17"', r'send: "\x1bd"',
-                 r'send: "\x1f"', r'send: "\x1b\r"', r'send: "\x0c"', "term.clear()", "term.selectAll()", "ctrlKey"):
+                 r'send: "\x1f"', r'send: "\x1b\r"', r'send: "\x0c"', "term.clear()", "term.selectAll()", "ctrlKey",
+                 "event.isComposing"):
         assert text in PAGE, text
     assert "scrollToTop" not in PAGE
 
