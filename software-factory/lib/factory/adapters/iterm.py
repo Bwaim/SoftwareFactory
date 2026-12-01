@@ -66,7 +66,17 @@ RENAME = """on run argv
             repeat with t in tabs of w
                 repeat with s in sessions of t
                     if id of s is (item 1 of argv) then
-                        set name of s to (item 2 of argv)
+                        set name of s to (item 3 of argv)
+                        return "found"
+                    end if
+                end repeat
+            end repeat
+        end repeat
+        repeat with w in windows
+            repeat with t in tabs of w
+                repeat with s in sessions of t
+                    if name of s is (item 2 of argv) then
+                        set name of s to (item 3 of argv)
                         return "found"
                     end if
                 end repeat
@@ -102,7 +112,7 @@ class ItermAdapter(TmuxAdapter):
             return self.osascript(OPEN_TAB, shell_join(self.attach_argv(handle)), handle["agent"])
         except AdapterError as e:
             raise AdapterError(
-                f"iTerm did not open the tab: {e}. macOS may ask once to allow controlling iTerm "
+                f"iTerm did not open the tab: {str(e).rstrip(".")}. macOS may ask once to allow controlling iTerm "
                 "(System Settings › Privacy & Security › Automation)."
             )
 
@@ -118,13 +128,13 @@ class ItermAdapter(TmuxAdapter):
         self.require_owned(handle)
         found = self.osascript(FOCUS, handle.get("iterm_session") or "", handle["agent"])
         if found != "found":
-            handle["iterm_session"] = self.open_tab(handle)
-        subprocess.run(["open", "-a", ITERM_APP], capture_output=True)
+            self.open_tab(handle)
+            subprocess.run(["open", "-a", ITERM_APP], capture_output=True)
 
     def rename(self, handle, name):
         new, extra = super().rename(handle, name)
         try:
-            self.osascript(RENAME, handle.get("iterm_session") or "", name)
+            self.osascript(RENAME, handle.get("iterm_session") or "", handle["agent"], name)
         except AdapterError:
             pass
         return new, extra

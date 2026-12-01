@@ -88,6 +88,7 @@ def test_focus_selects_the_existing_tab(iterm_env, origin_repo):
     osa = osa_calls(calls)
     assert osa[-1][3:] == ["w0t1p0:ABC", "t1"] and len(osa) == 2
     assert "create tab" not in osa[-1][2]
+    assert ["open", "-a", "iTerm"] not in calls()
 
 
 def test_focus_reopens_a_closed_tab(iterm_env, origin_repo, monkeypatch):
@@ -96,7 +97,7 @@ def test_focus_reopens_a_closed_tab(iterm_env, origin_repo, monkeypatch):
     monkeypatch.setenv("FAKE_ITERM_FOCUS", "missing")
     adapter.focus(handle)
     assert len([c for c in osa_calls(calls) if "create tab" in c[2]]) == 2
-    assert adapter.exists(handle)
+    assert adapter.exists(handle) and ["open", "-a", "iTerm"] in calls()
 
 
 def test_focus_that_cannot_reopen_keeps_claude_running(iterm_env, origin_repo, monkeypatch):
@@ -124,7 +125,7 @@ def test_rename_renames_tmux_and_the_iterm_session(iterm_env, origin_repo, monke
     handle = adapter.start_session("t1", origin_repo, "p", ARGS)
     new, extra = adapter.rename(handle, "t2")
     assert (new, extra) == ({**handle, "agent": "t2"}, [])
-    assert osa_calls(calls)[-1][3:] == ["w0t1p0:ABC", "t2"]
+    assert osa_calls(calls)[-1][3:] == ["w0t1p0:ABC", "t1", "t2"]
     monkeypatch.setenv("FAKE_OSASCRIPT_EXIT", "1")
     assert adapter.rename(new, "t3")[0]["agent"] == "t3"
 
