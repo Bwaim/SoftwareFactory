@@ -1903,14 +1903,19 @@ function setTermStatus(live, text) {
 state.live = { id: null, term: null, fit: null, abort: null, observer: null, queue: "", sending: false, connected: false, size: "", fitTimer: null };
 let xtermLoading = null;
 function loadXterm() {
-  if (window.Terminal && window.FitAddon) return Promise.resolve();
+  if (window.Terminal && window.FitAddon && window.WebLinksAddon) return Promise.resolve();
   const load = (tag, attrs) => new Promise((ok, ko) => document.head.append(el(tag, { ...attrs, onload: ok, onerror: () => ko(new Error("Could not load the terminal component.")) })));
   if (!xtermLoading) {
     xtermLoading = Promise.all([load("link", { rel: "stylesheet", href: "/static/xterm.css" }), load("script", { src: "/static/xterm.js" })])
-      .then(() => load("script", { src: "/static/addon-fit.js" }))
+      .then(() => Promise.all([load("script", { src: "/static/addon-fit.js" }), load("script", { src: "/static/addon-web-links.js" })]))
       .catch((e) => { xtermLoading = null; throw e; });
   }
   return xtermLoading;
+}
+function openLiveLink(uri) {
+  let url;
+  try { url = new URL(uri); } catch (e) { return; }
+  if (url.protocol === "http:" || url.protocol === "https:") window.open(url.href, "_blank", "noopener,noreferrer");
 }
 function liveEnded(reason) {
   const L = state.live;
@@ -1926,9 +1931,11 @@ async function startLive() {
   setTermStatus(false, "Connecting…");
   try { await loadXterm(); } catch (e) { return liveEnded(e.message); }
   if (state.live.id !== d.id || L.term) return;
-  const term = new window.Terminal({ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, cursorBlink: true, scrollback: 5000, theme: liveTheme() });
+  const term = new window.Terminal({ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, cursorBlink: true, scrollback: 5000, theme: liveTheme(),
+    linkHandler: { activate: (event, uri) => openLiveLink(uri), allowNonHttpProtocols: false } });
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);
+  term.loadAddon(new window.WebLinksAddon.WebLinksAddon((event, uri) => openLiveLink(uri)));
   term.open(clear(byId("live-host")));
   fit.fit();
   Object.assign(L, { term, fit, size: `${term.cols}x${term.rows}` });
