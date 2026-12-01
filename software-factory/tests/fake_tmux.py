@@ -12,6 +12,13 @@ if tool == "tmux" and "load-buffer" in args:
     entry.append({"stdin": sys.stdin.read()})
 with open(log, "a") as f:
     f.write(json.dumps(entry) + "\n")
+if tool == "osascript":
+    script = args[1] if len(args) > 1 else ""
+    if "create tab" in script or "create window" in script:
+        print(os.environ.get("FAKE_ITERM_SESSION", "w0t1p0:ABC"))
+        sys.exit(int(os.environ.get("FAKE_ITERM_CREATE_EXIT", "0")))
+    print(os.environ.get("FAKE_ITERM_FOCUS", "found"))
+    sys.exit(int(os.environ.get("FAKE_OSASCRIPT_EXIT", "0")))
 if tool != "tmux":
     sys.exit(int(os.environ.get(f"FAKE_{tool.upper()}_EXIT", "0")))
 

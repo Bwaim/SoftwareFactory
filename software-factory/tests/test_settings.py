@@ -17,7 +17,7 @@ def errors(inited, changes):
 def test_read_defaults(inited):
     s = settings.read(ctx(inited))
     assert s["columns"] == repo.DEFAULT_COLUMNS and s["terminal"] == "fake"
-    assert s["terminals"] == ["herdr", "fake"] and s["ticket_default"] == "https://nextory.atlassian.net/browse/{key}"
+    assert s["terminals"] == ["herdr", "warp", "iterm", "fake"] and s["ticket_default"] == "https://nextory.atlassian.net/browse/{key}"
     assert s["steps"]["create-worktree"]["worktree_root"] == str(inited.work / "worktrees") and s["steps"]["create-worktree"]["base_ref"] == ""
 
 
