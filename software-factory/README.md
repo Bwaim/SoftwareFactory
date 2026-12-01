@@ -35,7 +35,7 @@ Mandatory:
 - Homebrew: it installs the other tools. See https://brew.sh.
 - `uv`: it runs the factory (Python). Install it with `brew install uv`.
 - Claude Code: it runs each task. Install it with `brew install --cask claude-code`.
-- A terminal tool: Herdr (`brew install herdr`, the default), or Warp (`brew install --cask warp`) with tmux (`brew install tmux`). See [Terminal: Herdr or Warp](#terminal-herdr-or-warp).
+- A terminal tool: Herdr (`brew install herdr`, the default), Warp (`brew install --cask warp`) or iTerm (`brew install --cask iterm2`), each with tmux (`brew install tmux`). See [Terminal: Herdr, Warp or iTerm](#terminal-herdr-warp-or-iterm).
 - git (Linux): only for pipelines with `worktree: true`. Install it with your package manager. Each repository can have an `origin` remote, but it is optional.
 
 Optional:
@@ -56,9 +56,9 @@ Install the factory with this command:
 curl -fsSL https://raw.githubusercontent.com/Bwaim/SoftwareFactory/main/install.sh | sh
 ```
 
-First, the script asks which multi-terminal tool you already have: Herdr, Warp (macOS, with tmux), or none. With none, it asks which one to use. On Linux, it uses Herdr.
+First, the script asks which multi-terminal tool you already have: Herdr, Warp (macOS, with tmux), iTerm (macOS, with tmux), or none. With none, it asks which one to use. On Linux, it uses Herdr.
 
-If you ran the script before and Herdr or Warp is installed, the script keeps your previous choice and does not ask.
+If you ran the script before and Herdr, Warp or iTerm is installed, the script keeps your previous choice and does not ask.
 
 Then, if a mandatory tool is missing, the script shows the list of missing tools, with the use of each one. `[x]` means that the script installs the tool. Missing mandatory tools are selected. If only optional tools are missing, the script shows no list.
 
@@ -71,7 +71,7 @@ Then the script downloads the latest release into `~/.local/share/software-facto
 
 - The script never edits your shell files. One exception: the Claude Code script runs `claude install`, which can add `~/.local/bin` to one. At the end, the script prints the lines to add for `~/.local/bin` and for Homebrew.
 - It saves the terminal choice in `~/.config/software-factory/terminal`. `factory init` writes it into each new repository's `.factory/factory.yaml` (`terminal:`). A repository already set up keeps its own choice.
-- The questions read the terminal, so they work with `curl ... | sh`. Without a terminal (CI), nothing is asked and nothing is installed. Set `FACTORY_INSTALL_TERMINAL=herdr` or `warp` to choose the terminal without a question. The list of tools still shows.
+- The questions read the terminal, so they work with `curl ... | sh`. Without a terminal (CI), nothing is asked and nothing is installed. Set `FACTORY_INSTALL_TERMINAL=herdr`, `warp` or `iterm` to choose the terminal without a question. The list of tools still shows.
 
 To update the factory, run the same command again.
 
@@ -143,9 +143,16 @@ Warp adapter:
 - `~/Applications/CAPTN Dashboard Notifier.app/Contents/MacOS/captn-notify <title> <body> <sound>`, and to build that app: `swiftc`, `codesign --sign -`, `lsregister -f`
 - `osascript` (`display notification`), when the CAPTN Dashboard Notifier app cannot be used
 
-## Terminal: Herdr or Warp
+iTerm adapter:
 
-The factory runs each Claude session through a terminal adapter. Choose it with `terminal:` in `.factory/factory.yaml` (`herdr` or `warp`). The `FACTORY_TERMINAL` environment variable is used when the file has no value. Run `factory terminal check` after a change.
+- `tmux -L captn new-session`, `has-session`, `kill-session`, `rename-session` (same as Warp)
+- `tmux -L captn capture-pane`, `send-keys`, `load-buffer`, `paste-buffer`, `list-clients`, `display-message`, `attach-session` (same as Warp)
+- `osascript` (open the iTerm tab, find it, rename it)
+- `open -a iTerm`, `open -Ra iTerm`
+
+## Terminal: Herdr, Warp or iTerm
+
+The factory runs each Claude session through a terminal adapter. Choose it with `terminal:` in `.factory/factory.yaml` (`herdr`, `warp` or `iterm`). Settings lists all three. The `FACTORY_TERMINAL` environment variable is used when the file has no value. Run `factory terminal check` after a change.
 
 With **Warp** (macOS only):
 
@@ -159,6 +166,18 @@ With **Warp** (macOS only):
 - Notifications show the CAPTN icon. macOS shows the icon of the app that sends a notification, so the factory sends through its own small app, `~/Applications/CAPTN Dashboard Notifier.app`. The first notification builds it with `swiftc` (from the Xcode command line tools) and signs it for this Mac only. It is built again when its sources change.
 - The first time, macOS asks whether to allow notifications from CAPTN Dashboard Notifier. Click **Allow**. If you closed the question or clicked **Don't Allow**, turn it on in **System Settings → Notifications → CAPTN Dashboard Notifier**: macOS does not ask again. The new name replaces the old app `CAPTN Factory`. The first notification deletes the old app. macOS keeps your choice, because the app identifier does not change.
 - Until the app is allowed, or without `swiftc`, notifications still come, through `osascript`, with the Script Editor icon.
+
+With **iTerm** (macOS only):
+
+- Like Warp, Claude runs in a tmux session that the factory owns (`tmux -L captn`), and iTerm only shows it. tmux must be installed (`brew install tmux`).
+- At launch the factory starts `claude` in a detached tmux session named after the task, in the task worktree. Then an AppleScript (`osascript`) opens an iTerm tab that attaches to the session. The tab has the task name.
+- Closing the iTerm tab does not stop Claude. **Focus a task** finds the tab (by its id, then by its name) and brings it to the front. When you closed it, the factory opens a new tab. If that fails, Claude keeps running.
+- If the tab cannot be opened at launch, the factory ends the tmux session and reports the error.
+- Renaming a task renames the tmux session and the iTerm tab.
+- Working or idle comes from the factory's Claude hooks, as with Warp.
+- Close, pause and delete stop Claude and end the tmux session. The iTerm tab then closes.
+- The first time, macOS asks whether to allow controlling iTerm. Click **OK**. If you clicked **Don't Allow**, turn it on in **System Settings › Privacy & Security › Automation**.
+- To look at a session by hand: `tmux -L captn ls`, then `tmux -L captn attach -t <name>`.
 
 ## Tutorial
 
@@ -569,9 +588,23 @@ Drag the left edge of the details or of the terminal to change its width. The ar
 
 The terminal is a real terminal, attached to the session:
 
-- The server runs the adapter's attach command (`herdr agent attach <agent>`, or `tmux -L captn attach-session -t <name>` with Warp) in a pseudo-terminal and streams it to the page. The page shows it with xterm.js, served by the local server from `lib/factory/web/vendor/xterm` (no CDN).
+- The server runs the adapter's attach command (`herdr agent attach <agent>`, or `tmux -L captn attach-session -t <name>` with Warp or iTerm) in a pseudo-terminal and streams it to the page. The page shows it with xterm.js, served by the local server from `lib/factory/web/vendor/xterm` (no CDN).
 - Click in the terminal and type: every key goes to the session as you press it.
 - The terminal follows the size of its column.
+- A plain click on an http(s) link in the terminal opens it in a new browser tab. Links with another scheme never open.
+- These macOS shortcuts work in the terminal:
+
+  | Keys | What it does |
+  | --- | --- |
+  | `⌘←` / `⌘→` | Go to the start / end of the line |
+  | `⌥←` / `⌥→` | Go back / forward one word |
+  | `⌘⌫` | Delete to the start of the line |
+  | `⌥⌫` | Delete the word before the cursor |
+  | `⌥Delete` (forward delete) | Delete the word after the cursor |
+  | `⌘Z` | Undo in the prompt |
+  | `⇧Enter` | New line without sending |
+  | `⌘K` | Clear the terminal |
+  | `⌘A` | Select all of the terminal |
 - One terminal per task is shared by every open page. A new page gets the last 256 KB of output first.
 - A terminal nobody watches closes after 30 seconds. At most 8 are open at once.
 - "Reconnect" shows when the terminal or the connection ends.
