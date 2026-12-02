@@ -1358,8 +1358,15 @@ async function openLaunch(prefill) {
     closeModal();
     await refresh(true);
     return res;
-  }, { cls: "primary", disabled: true });
-  const checkButton = button("Check", check, { disabled: adapterDown() || !usable.length, hint: adapterDown() ? ADAPTER_BUTTONS : null });
+  }, { disabled: true });
+  const checkUsable = !adapterDown() && usable.length > 0;
+  const checkButton = button("Check", check, { disabled: !checkUsable, hint: adapterDown() ? ADAPTER_BUTTONS : null });
+  // The highlight shows the next click: Check until a check passes, then Launch. Any change clears the check and moves it back.
+  const highlightNext = () => {
+    const ready = form.checked !== null && !launchButton.disabled;
+    checkButton.classList.toggle("primary", checkUsable && !ready);
+    launchButton.classList.toggle("primary", ready);
+  };
   const createPipelineButton = button("Create a pipeline", () => {
     window.open(`/editor?${new URLSearchParams({ token: TOKEN, ws: state.ws, new_pipeline: "1" })}`, "_blank", "noopener");
   });
@@ -1371,7 +1378,8 @@ async function openLaunch(prefill) {
     if (prefill.from_backlog) body.from_backlog = prefill.from_backlog;
     return body;
   };
-  const invalidate = () => { launchButton.disabled = true; form.checked = null; form.ticket++; };
+  // A change makes the last check result stale: drop it with the check.
+  const invalidate = () => { launchButton.disabled = true; form.checked = null; form.ticket++; clear(reportBox); highlightNext(); };
   async function check() {
     const ticket = form.ticket;
     const report = await api("/api/launch/dry-run", payload());
@@ -1379,6 +1387,7 @@ async function openLaunch(prefill) {
     form.checked = report;
     showReport(report);
     launchButton.disabled = !(report.ok && state.info.adapter.ok);
+    highlightNext();
   }
   function showReport(report) {
     clear(reportBox);
@@ -1421,9 +1430,10 @@ async function openLaunch(prefill) {
       inputsBox.append(field(name, el("div", {}, node, hint ? el("div", { class: "muted" }, hint) : "")));
     }
   }
-  select.addEventListener("change", async () => { invalidate(); clear(reportBox); await loadInputs().catch(() => {}); });
+  select.addEventListener("change", async () => { invalidate(); await loadInputs().catch(() => {}); });
   description.addEventListener("input", invalidate);
   if (usable.length) await loadInputs();
+  highlightNext();
   openModal(prefill.from_backlog ? "Start from backlog" : "Launch a task", field("Pipeline", el("div", {}, select, reasonBox)), field("Description", description), inputsBox, reportBox,
     el("div", { class: "footer" }, importButton, createPipelineButton, closeButton("Cancel"), checkButton, launchButton));
 }
