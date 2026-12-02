@@ -471,3 +471,13 @@ def test_empty_state_names_the_way_to_add_in_each_layout():
     assert '"No workspace. Click + to add a factory."' in fn
     assert '"No workspace. Open the workspace menu at the top left to add a factory."' in fn
     assert 'workspaceLayout() === "column"' in fn
+
+
+def test_worktree_folder_has_a_folder_picker():
+    """A new workspace asks for the worktree folder: pick it with the macOS folder picker instead of typing its full path."""
+    assert 'const FOLDER_SETTINGS = new Set(["create-worktree.worktree_root"]);' in PAGE
+    # In Settings.
+    assert 'field("Worktree folder", hinted(folderRow(root, out, picker), stepHint))' in PAGE
+    # In the launch dialog, when the folder is missing.
+    assert "const [pipelines, picker] = await Promise.all([api(\"/api/pipelines\"), folderPicker()]);" in PAGE
+    assert "FOLDER_SETTINGS.has(`${m.step}.${m.key}`) ? folderRow(value, problem, picker) : el(\"div\", { class: \"row\" }, value)" in PAGE
