@@ -184,6 +184,17 @@ def test_launch_popup_opens_editor_on_a_new_pipeline():
     assert 'else if (params.get("new_pipeline")) openModel(emptyModel(), null);' in editor
 
 
+def test_launch_highlights_check_until_the_check_passes():
+    """The pink button is the next click: Check first, then Launch once the check passed. A change moves it back to Check and
+    drops the stale check result."""
+    assert 'const launchButton = button("Launch", async () => {' in PAGE
+    assert '}, { disabled: true });\n  const checkUsable' in PAGE
+    assert 'checkButton.classList.toggle("primary", checkUsable && !ready);' in PAGE
+    assert 'launchButton.classList.toggle("primary", ready);' in PAGE
+    assert "form.ticket++; clear(reportBox); highlightNext(); };" in PAGE
+    assert "launchButton.disabled = !(report.ok && state.info.adapter.ok);\n    highlightNext();" in PAGE
+
+
 def test_launch_modal_has_import():
     assert 'button("Import"' in PAGE
     assert 'import: "1"' in PAGE
