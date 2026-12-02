@@ -471,3 +471,20 @@ def test_empty_state_names_the_way_to_add_in_each_layout():
     assert '"No workspace. Click + to add a factory."' in fn
     assert '"No workspace. Open the workspace menu at the top left to add a factory."' in fn
     assert 'workspaceLayout() === "column"' in fn
+
+
+def test_sonar_spinner_shows_wherever_the_page_waits():
+    """One loader, CAPTN's sonar: a pink sweep and a pink contact on a neutral dial, white on a pink button."""
+    assert '<svg class="spinner" viewBox="0 0 20 20"' in PAGE and 'class="sweep"' in PAGE and 'class="blip"' in PAGE
+    assert ".spinner { width: 1em; height: 1em; flex: none; vertical-align: -0.15em; --spin-accent: var(--brand-pink); }" in PAGE
+    assert "button.primary .spinner { --spin-accent: currentColor; }" in PAGE
+    assert "@media (prefers-reduced-motion: reduce) { .spinner .sweep, .spinner .blip { animation: none; }" in PAGE
+    # Every button that waits shows it, after a short delay so an instant action does not flash it.
+    assert "try { await withSpinner(b, onclick); } catch (e) {}" in PAGE
+    assert "const SPINNER_DELAY_MS = 150;" in PAGE
+    # The places that already waited with a text now show it too.
+    assert 'busyButton("Checking…")' in PAGE and "setBusy(go, on);" in PAGE
+    assert 'setUpdateBanner(loading("Updating…"),' in PAGE
+    assert 'el("div", { class: "muted" }, loading())' in PAGE and 'el("div", {}, loading())' in PAGE
+    assert 'setTermStatus(false, "Connecting…", true);' in PAGE
+    assert PAGE.count("withSpinner(e.currentTarget, () => openArtifact(") == 3
