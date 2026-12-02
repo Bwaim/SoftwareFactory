@@ -230,6 +230,8 @@ pre { white-space: pre-wrap; border: 1px solid var(--panel-line); border-radius:
 .warning { margin: 4px 0 0; color: var(--err); font-size: 12px; }
 .report { border: 1px solid var(--panel-line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; background: var(--panel); }
 .report .bad { color: var(--err); }
+.config-row { margin: 6px 0; }
+.config-row .row input { flex: 1; min-width: 12em; }
 .report .good { color: var(--ok); font-weight: 600; }
 .footer { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 .card.selected { border-color: var(--brand-pink); background: color-mix(in srgb, var(--brand-pink) 10%, var(--panel)); box-shadow: 0 0 0 2px var(--brand-pink), 0 8px 24px color-mix(in srgb, var(--brand-pink) 30%, transparent); }
@@ -881,6 +883,8 @@ function failureBox(e) {
   if (errors.length) box.append(el("ul", { class: "ws-list" }, ...errors.map((text) => el("li", {}, text))));
   return box;
 }
+// The step settings that hold a folder: where the host has a folder picker, they get a "Choose folder…" button next to the text field.
+const FOLDER_SETTINGS = new Set(["create-worktree.worktree_root"]);
 async function folderPicker() {
   try { return !!(await api("/api/host", undefined, true, true)).folder_picker; } catch (e) { return false; }
 }
@@ -979,7 +983,7 @@ function settingsForm(data, server, picker) {
     field("Hidden steps", hiddenSteps),
     ...(data.git ? [
       el("h4", {}, "Built-in step settings"),
-      field("Worktree folder", hinted(root, stepHint)),
+      field("Worktree folder", hinted(folderRow(root, out, picker), stepHint)),
       field("Base branch", hinted(base, stepHint)),
     ] : []),
     el("h4", {}, "Server"),
@@ -1327,7 +1331,7 @@ function openSendPrompt(t) {
 }
 
 async function openLaunch(prefill) {
-  const pipelines = await api("/api/pipelines");
+  const [pipelines, picker] = await Promise.all([api("/api/pipelines"), folderPicker()]);
   if (!pipelines.length) { showError("No pipeline found."); return; }
   const form = { inputs: {}, checked: null, ticket: 0 };
   const select = el("select");
@@ -1384,9 +1388,10 @@ async function openLaunch(prefill) {
   }
   function configRow(m) {
     const value = el("input", { type: "text", placeholder: m.description || m.key });
-    const row = el("div", { class: "row" }, el("span", { class: "bad" }, `Missing config: ${m.step}.${m.key}`), value);
-    row.append(button("Save", async () => { await api("/api/config/set", { step: m.step, key: m.key, value: value.value }); await check(); }));
-    return row;
+    const problem = el("div");
+    const line = FOLDER_SETTINGS.has(`${m.step}.${m.key}`) ? folderRow(value, problem, picker) : el("div", { class: "row" }, value);
+    line.append(button("Save", async () => { await api("/api/config/set", { step: m.step, key: m.key, value: value.value }); await check(); }));
+    return el("div", { class: "config-row" }, el("div", { class: "bad" }, `Missing config: ${m.step}.${m.key}`), line, problem);
   }
   async function loadInputs() {
     const detail = await api(`/api/pipelines/${select.value}`);
