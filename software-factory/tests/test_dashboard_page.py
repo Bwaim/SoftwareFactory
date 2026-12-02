@@ -498,3 +498,20 @@ def test_sonar_spinner_shows_wherever_the_page_waits():
     assert 'el("div", { class: "muted" }, loading())' in PAGE and 'el("div", {}, loading())' in PAGE
     assert 'setTermStatus(false, "Connecting…", true);' in PAGE
     assert PAGE.count("withSpinner(e.currentTarget, () => openArtifact(") == 3
+
+
+def test_cards_that_need_the_user_have_a_status_edge():
+    """Blocked (or needing attention) and awaiting-approval cards get a left edge in their status colour, in every palette."""
+    assert ".card.s-blocked { border-left: 4px solid var(--attn-dot); padding-left: 11px; }" in PAGE
+    assert ".card.s-awaiting_approval { border-left: 4px solid var(--approval-dot); padding-left: 11px; }" in PAGE
+
+
+def test_current_step_takes_the_task_status_colour():
+    """The current step is red when the task needs you, amber when it waits for approval, green when it runs."""
+    assert 'list.append(el("li", { class: s.state + (s.state === "current" && tone ? " st-" + tone : "") }' in PAGE
+    for tone, token in (("attn", "attn"), ("approval", "approval"), ("active", "active")):
+        assert f".steps .current.st-{tone} .mark {{ border-color: var(--{token}-dot); background: var(--{token}-dot); box-shadow: 0 0 0 4px var(--{token}-bg); }}" in PAGE
+        assert f".steps .current.st-{tone} .now {{ color: var(--{token}-fg); background: var(--{token}-bg); }}" in PAGE
+    # Without a status tone, the current step uses the palette's highlight and a neutral "now", never the status red.
+    assert "box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand-pink) 25%, transparent); }" in PAGE
+    assert "color: var(--neutral-fg); background: var(--raised);" in PAGE[PAGE.index(".steps .now {"):PAGE.index(".steps .now {") + 200]
