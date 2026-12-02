@@ -82,6 +82,19 @@ button:hover:not(:disabled) { background: var(--raised); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+/* The loader, CAPTN's sonar: a pink sweep scans the dial and a contact pings. It is 1em and draws in the text colour, so it takes the
+   size and colour of what holds it; on a pink button the pink parts turn to the button's text colour. A busy button keeps full opacity. */
+.spinner { width: 1em; height: 1em; flex: none; vertical-align: -0.15em; --spin-accent: var(--brand-pink); }
+button.primary .spinner { --spin-accent: currentColor; }
+.spinner .sweep { transform-origin: 10px 10px; animation: sonar-sweep 1.4s linear infinite; }
+.spinner .blip { transform-origin: 14px 6.5px; animation: sonar-blip 1.4s ease-out infinite; }
+@keyframes sonar-sweep { to { transform: rotate(360deg); } }
+@keyframes sonar-blip { 0%, 30% { opacity: 0; transform: scale(0.4); } 38% { opacity: 1; transform: scale(1.2); } 100% { opacity: 0; transform: scale(0.6); } }
+@keyframes sonar-breathe { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .spinner .sweep, .spinner .blip { animation: none; } .spinner { animation: sonar-breathe 1.6s ease-in-out infinite; } }
+button[aria-busy="true"]:disabled { opacity: 1; cursor: progress; }
+.loading { display: inline-flex; align-items: center; gap: 8px; }
+.link .spinner { margin-right: 4px; }
 button.danger { color: var(--err); border-color: var(--err-line); }
 button.tab { font-size: 15px; min-height: 44px; padding: 0 18px; background: transparent; color: var(--muted); border-color: transparent; border-bottom: 0; border-radius: 12px 12px 0 0; }
 button.tab:hover:not(:disabled) { background: transparent; color: var(--fg); }
@@ -249,6 +262,7 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
 #detail-term .tstatus { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 #detail-term .tstatus i { width: 8px; height: 8px; border-radius: 50%; background: var(--paused-dot); display: block; }
 #detail-term .tstatus.live i { background: var(--active-dot); }
+#detail-term .tstatus.busy i { display: none; }
 #live-host { flex: 1; min-height: 0; margin: 0 16px 16px; background: var(--term-bg); border: 1px solid var(--term-line); border-radius: 8px; padding: 6px 4px 6px 8px; overflow: hidden; }
 #live-host .xterm, #live-host .xterm-viewport { background-color: var(--term-bg) !important; }
 #detail-term .reconnect { min-height: 28px; font-size: 12px; padding: 0 10px; }
@@ -459,6 +473,30 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 function clear(node) { node.replaceChildren(); return node; }
+const SPINNER = '<svg class="spinner" viewBox="0 0 20 20" fill="none" aria-hidden="true">'
+  + '<circle cx="10" cy="10" r="8.4" stroke="currentColor" stroke-width="1.5"/>'
+  + '<circle cx="10" cy="10" r="4.4" stroke="currentColor" stroke-width="1" opacity="0.35"/>'
+  + '<g class="sweep"><path d="M10 10L10 1.6A8.4 8.4 0 0 1 17.3 5.8Z" fill="var(--spin-accent)" opacity="0.35"/>'
+  + '<path d="M10 10L10 1.6" stroke="var(--spin-accent)" stroke-width="1.6" stroke-linecap="round"/></g>'
+  + '<circle class="blip" cx="14" cy="6.5" r="1.7" fill="var(--spin-accent)"/></svg>';
+function spinner() { const t = document.createElement("template"); t.innerHTML = SPINNER; return t.content.firstChild; }
+// A spinner and a text, for the places that wait: "Loading…", "Updating…".
+function loading(text = "Loading…", attrs = {}) { return el("span", { ...attrs, class: ["loading", attrs.class].filter(Boolean).join(" ") }, spinner(), text); }
+function setBusy(node, on) {
+  const current = node.querySelector(":scope > .spinner");
+  if (on && !current) node.prepend(spinner());
+  if (!on && current) current.remove();
+  if (on) node.setAttribute("aria-busy", "true"); else node.removeAttribute("aria-busy");
+}
+// Shows the spinner on node while fn runs. It waits a moment first, so an instant action does not flash it. A second click while it runs
+// does nothing.
+const SPINNER_DELAY_MS = 150;
+async function withSpinner(node, fn) {
+  if (node.dataset.pending) return undefined;
+  node.dataset.pending = "1";
+  const timer = setTimeout(() => setBusy(node, true), SPINNER_DELAY_MS);
+  try { return await fn(); } finally { clearTimeout(timer); setBusy(node, false); delete node.dataset.pending; }
+}
 let updateBusy = false;
 function setUpdateBanner(...children) {
   const b = clear(byId("update-banner"));
@@ -498,7 +536,7 @@ async function askUpdate() {
 }
 async function startUpdate() {
   updateBusy = true;
-  setUpdateBanner(el("span", {}, "Updating…"), el("button", { class: "primary", disabled: true }, "Update"), el("button", { disabled: true }, "Later"));
+  setUpdateBanner(loading("Updating…"), el("button", { class: "primary", disabled: true }, "Update"), el("button", { disabled: true }, "Later"));
   let job;
   try { job = await waitUpdate((await api("/api/update/run", { ws: state.ws })).job); } catch (e) { updateBusy = false; return checkUpdate(); }
   if (job.status === "done") return moveToServer(job.result.url);
@@ -592,11 +630,12 @@ function button(label, onclick, opts = {}) {
   const b = el("button", { class: opts.cls || "", disabled: !!opts.disabled, title: opts.disabled && opts.hint ? opts.hint : null }, label);
   b.addEventListener("click", async () => {
     b.disabled = true;
-    try { await onclick(); } catch (e) {}
+    try { await withSpinner(b, onclick); } catch (e) {}
     if (b.isConnected) b.disabled = !!opts.disabled;
   });
   return b;
 }
+function busyButton(label) { const b = button(label, () => {}, { disabled: true }); setBusy(b, true); return b; }
 function action(fn) { return async () => { await fn(); await refresh(true); }; }
 function field(label, node) { return el("div", { class: "field" }, el("label", {}, label), node); }
 function ago(iso) {
@@ -1126,7 +1165,7 @@ function taskCard(t) {
   if (t.artifacts.length) {
     const list = el("div", { class: "artifacts" });
     for (const name of t.artifacts) {
-      const link = el("span", { class: "link", onclick: () => openArtifact(t.id, name).catch(() => {}) }, name);
+      const link = el("span", { class: "link", onclick: (e) => withSpinner(e.currentTarget, () => openArtifact(t.id, name)).catch(() => {}) }, name);
       if (name === toValidate) link.append(el("span", { class: "validate" }, "to validate"));
       list.append(link);
     }
@@ -1142,7 +1181,7 @@ function approvalBlock(t) {
   const box = el("div", { class: "check approval" }, "To validate: ");
   if (t.approval.target === "artifact") {
     const name = approvalArtifact(t);
-    box.append(name ? el("span", { class: "link", onclick: () => openArtifact(t.id, name).catch(() => {}) }, name) : el("span", {}, t.approval.artifact || t.approval.artifact_key || "the artifact"));
+    box.append(name ? el("span", { class: "link", onclick: (e) => withSpinner(e.currentTarget, () => openArtifact(t.id, name)).catch(() => {}) }, name) : el("span", {}, t.approval.artifact || t.approval.artifact_key || "the artifact"));
   } else {
     box.append(button("Open in IDE", async () => { await api(`/api/tasks/${t.id}/open-ide`, {}); }));
   }
@@ -1162,7 +1201,7 @@ function taskButtons(t) {
   if (t.exclusive && t.exclusive.waiting) row.append(button("Release", () => openRelease(t)));
   if (t.status === "waiting_external" && t.wait_has_check === false) row.append(button("Mark done", action(() => api(`/api/tasks/${t.id}/external-done`, {}))));
   if (t.status === "waiting_external" && t.wait_has_check) {
-    row.append(state.checking.has(t.id) ? button("Checking…", () => {}, { disabled: true }) : button("Check now", () => checkNow(t)));
+    row.append(state.checking.has(t.id) ? busyButton("Checking…") : button("Check now", () => checkNow(t)));
   }
   if (!finished) {
     if (paused || !live) row.append(button("Resume", action(() => api(`/api/tasks/${t.id}/resume`, {})), { disabled: down, hint: ADAPTER_BUTTONS }));
@@ -1177,11 +1216,11 @@ function taskButtons(t) {
   return row;
 }
 async function openCancel(t) {
-  const out = el("div", {}, "Loading…");
+  const out = el("div", {}, loading());
   const keep = closeButton("Keep task");
   const go = el("button", { class: "danger", disabled: true }, "Cancel task");
   const m = showModal({ title: `Cancel task ${t.display_name}`, content: [out, el("div", { class: "footer" }, keep, go)], dismissable: true });
-  const busy = (on) => { keep.disabled = on; go.disabled = on; go.textContent = on ? "Cancelling…" : "Cancel task"; m.dataset.busy = on ? "1" : ""; };
+  const busy = (on) => { keep.disabled = on; go.disabled = on; go.textContent = on ? "Cancelling…" : "Cancel task"; setBusy(go, on); m.dataset.busy = on ? "1" : ""; };
   const failure = (text) => out.replaceChildren(el("div", { class: "report" }, el("pre", { class: "bad" }, text)));
   try {
     const plan = await api(`/api/tasks/${t.id}/cancel/dry-run`, {});
@@ -1820,7 +1859,7 @@ function infoSection(d) {
   }
   if (row.artifacts.length) {
     const list = el("div", { class: "artifacts" });
-    for (const name of row.artifacts) list.append(el("span", { class: "link", tabindex: "0", onclick: () => openArtifact(row.id, name).catch(() => {}) }, name));
+    for (const name of row.artifacts) list.append(el("span", { class: "link", tabindex: "0", onclick: (e) => withSpinner(e.currentTarget, () => openArtifact(row.id, name)).catch(() => {}) }, name));
     box.append(el("h3", {}, "Artifacts"), list);
   }
   return box;
@@ -1856,7 +1895,7 @@ function renderDetail() {
   if (row.approval) aside.append(approvalBlock(row));
   if (row.status === "waiting_external" && row.wait_has_check) aside.append(checkBlock(row));
   aside.append(taskButtons(row));
-  if (!d.data) { aside.append(el("div", { class: "muted" }, "Loading…")); return; }
+  if (!d.data) { aside.append(el("div", { class: "muted" }, loading())); return; }
   aside.append(stepsSection(d), infoSection(d), timelineSection(d));
   for (const s of aside.querySelectorAll(".facts details summary")) if (openValues.has(s.textContent)) s.parentElement.open = true;
   aside.scrollTop = scroll;
@@ -1894,9 +1933,11 @@ function renderTerminalShell() {
   const row = state.detail && state.tasks.find((x) => x.id === state.detail.id);
   byId("term-task").textContent = row ? `· ${row.display_name}` : "";
 }
-function setTermStatus(live, text) {
+function setTermStatus(live, text, busy = false) {
   const status = document.querySelector("#detail-term .tstatus");
   status.classList.toggle("live", live);
+  status.classList.toggle("busy", busy);
+  setBusy(status, busy);
   status.querySelector(".tstatus-text").textContent = text;
 }
 
@@ -1928,7 +1969,7 @@ async function startLive() {
   stopLive();
   L.id = d.id;
   byId("term-reconnect").hidden = true;
-  setTermStatus(false, "Connecting…");
+  setTermStatus(false, "Connecting…", true);
   try { await loadXterm(); } catch (e) { return liveEnded(e.message); }
   if (state.live.id !== d.id || L.term) return;
   const term = new window.Terminal({ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12, cursorBlink: true, scrollback: 5000, theme: liveTheme(),
