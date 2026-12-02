@@ -235,6 +235,9 @@ pre { white-space: pre-wrap; border: 1px solid var(--panel-line); border-radius:
 .report .good { color: var(--ok); font-weight: 600; }
 .footer { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 .card.selected { border-color: var(--brand-pink); background: color-mix(in srgb, var(--brand-pink) 10%, var(--panel)); box-shadow: 0 0 0 2px var(--brand-pink), 0 8px 24px color-mix(in srgb, var(--brand-pink) 30%, transparent); }
+/* A task that needs the user (blocked, or waiting for approval) gets a left edge in its status colour, in every palette. */
+.card.s-blocked { border-left: 4px solid var(--attn-dot); padding-left: 11px; }
+.card.s-awaiting_approval { border-left: 4px solid var(--approval-dot); padding-left: 11px; }
 .card .name-link { font: inherit; font-weight: 700; color: var(--fg); background: none; border: 0; padding: 0; min-height: 0; border-radius: 4px; text-align: left; }
 .card .name-link:hover { background: none; text-decoration: underline; }
 .card.task { cursor: pointer; }
@@ -285,12 +288,19 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
 .steps .mark { width: 16px; height: 16px; border-radius: 50%; flex: none; margin-top: 2px; box-sizing: border-box; border: 2px solid var(--line); background: var(--column); position: relative; z-index: 1; display: grid; place-items: center; }
 .steps .done .mark { background: var(--active-dot); border-color: var(--active-dot); }
 .steps .done .mark::after { content: ""; width: 4px; height: 7px; border: solid var(--check-fg); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
-.steps .current .mark { border-color: var(--brand-pink); background: var(--brand-pink); box-shadow: 0 0 0 4px var(--attn-bg); }
+/* A current step without a status tone (paused, waiting on something outside) keeps the palette's highlight; red, amber and green mean a status. */
+.steps .current .mark { border-color: var(--brand-pink); background: var(--brand-pink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand-pink) 25%, transparent); }
 .steps .done .sname { color: var(--muted); }
 .steps .current .sname { font-weight: 700; }
 .steps .sname { overflow-wrap: anywhere; }
 .steps .parent { color: var(--muted); }
-.steps .now { font-size: 11px; font-weight: 700; color: var(--attn-fg); background: var(--attn-bg); border-radius: 8px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; }
+.steps .now { font-size: 11px; font-weight: 700; color: var(--neutral-fg); background: var(--raised); border-radius: 8px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; }
+.steps .current.st-attn .mark { border-color: var(--attn-dot); background: var(--attn-dot); box-shadow: 0 0 0 4px var(--attn-bg); }
+.steps .current.st-attn .now { color: var(--attn-fg); background: var(--attn-bg); }
+.steps .current.st-approval .mark { border-color: var(--approval-dot); background: var(--approval-dot); box-shadow: 0 0 0 4px var(--approval-bg); }
+.steps .current.st-approval .now { color: var(--approval-fg); background: var(--approval-bg); }
+.steps .current.st-active .mark { border-color: var(--active-dot); background: var(--active-dot); box-shadow: 0 0 0 4px var(--active-bg); }
+.steps .current.st-active .now { color: var(--active-fg); background: var(--active-bg); }
 .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .timeline li { display: grid; grid-template-columns: 44px 8px minmax(0, 1fr); gap: 10px; align-items: start; padding: 4px 0; }
 .timeline time { font-size: 12px; line-height: 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -1789,13 +1799,21 @@ function eventExtra(ev) {
   const text = parts.join(" · ");
   return text.length > EXTRA_MAX ? text.slice(0, EXTRA_MAX) + "…" : text;
 }
+// The current step takes the colour of the task's status: red when it needs the user, amber when it waits for approval, green when it runs.
+function stepTone(row) {
+  if (!row) return "";
+  if (row.attention || row.status === "blocked") return "attn";
+  if (row.status === "awaiting_approval") return "approval";
+  return row.status === "active" ? "active" : "";
+}
 function stepsSection(d) {
   const list = el("ol", { class: "steps" });
+  const tone = stepTone(d.data.row);
   for (const s of d.data.steps) {
     const parents = s.path.slice(0, -1);
     const name = el("span", { class: "sname" }, parents.length ? el("span", { class: "parent" }, parents.join(" › ") + " › ") : "", s.id);
     if (s.state === "current") name.append(el("span", { class: "now" }, "now" + loopText(d.data.row)));
-    list.append(el("li", { class: s.state }, el("span", { class: "mark", "aria-hidden": "true" }), el("span", { class: "visually-hidden" }, s.state + ": "), name));
+    list.append(el("li", { class: s.state + (s.state === "current" && tone ? " st-" + tone : "") }, el("span", { class: "mark", "aria-hidden": "true" }), el("span", { class: "visually-hidden" }, s.state + ": "), name));
   }
   const done = d.data.steps.filter((s) => s.state === "done").length;
   return el("section", {}, el("h3", {}, "Pipeline", el("span", { class: "muted" }, `${done} of ${d.data.steps.length} steps done`)), list);

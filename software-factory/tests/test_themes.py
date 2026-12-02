@@ -48,7 +48,7 @@ def test_nextorian_blocks_define_every_token():
 
 def test_nextorian_keeps_todays_values():
     dark, light = blocks()[NEXTORIAN_DARK], blocks()[NEXTORIAN_LIGHT]
-    assert dark["bg"] == "#1A1110" and dark["accent"] == "#C4005E" and dark["pill-active-bg"] == "#283A16"
+    assert dark["bg"] == "#1A1110" and dark["accent"] == "#C4005E" and dark["pill-active-bg"] == "#16331D"
     assert light["bg"] == "#F9F5F2" and light["accent"] == "#C4005E" and light["yellow"] == "#FECD40"
     assert light["switch-track-off"] == "#8C817D" and dark["switch-track-off"] == "#4A3B39"
     assert dark["banner-fg"] == light["banner-fg"] == "#1A1110"
@@ -123,15 +123,85 @@ def test_new_themes_use_the_approved_values():
     assert (m["bg"], m["accent"], m["accent-fg"], ml["accent"], ml["accent-fg"]) == ("#000000", "#FFFFFF", "#000000", "#000000", "#FFFFFF")
     assert (m["switch-track-off"], ml["switch-track-off"]) == ("#595959", "#8C8C8C")
     r, rl = b['[data-palette="retropunk"]'], b['[data-palette="retropunk"][data-theme="light"]']
-    assert (r["bg"], r["accent"], rl["link"]) == ("#1A1612", "#B5823C", "#8A4F0E")
+    # Walnut wood and copper.
+    assert (r["bg"], r["panel"], r["accent"], rl["bg"], rl["accent"]) == ("#160E0A", "#2B1D15", "#C8743F", "#E9D9C3", "#A44E1E")
     w, wl = b['[data-palette="wachovsky"]'], b['[data-palette="wachovsky"][data-theme="light"]']
     assert (w["accent"], w["accent-fg"], wl["accent"]) == ("#2FB58A", "#06100D", "#177A5C")
 
 
-def test_new_themes_status_pills_are_neutral():
+def all_blocks():
+    b = blocks()
+    yield "nextorian", "dark", b[NEXTORIAN_DARK]
+    yield "nextorian", "light", b[NEXTORIAN_LIGHT]
+    yield from theme_blocks()
+
+
+def test_greyscale_and_monochrome_keep_a_neutral_waiting_pill():
     for name, mode, t in theme_blocks():
-        assert len({t[f"pill-{s}-bg"] for s in ("active", "approval", "attn", "wait")}) == 1
-        assert all(t[f"pill-{s}-fg"] == t["fg"] for s in ("active", "approval", "attn", "wait"))
+        if name in ("greyscale", "monochrome"):
+            assert t["pill-wait-fg"] == t["fg"], (name, mode)
+
+
+STATUS = {
+    "dark": {
+        "attn-dot": "#FF7A6B",
+        "attn-bg": "#3D1614",
+        "attn-fg": "#FF8F87",
+        "approval-dot": "#F5BE2E",
+        "approval-bg": "#3A2E0E",
+        "approval-fg": "#FFD15C",
+        "active-dot": "#26A042",
+        "active-bg": "#16331D",
+        "active-fg": "#6EE58A"
+    },
+    "light": {
+        "attn-dot": "#B3170E",
+        "attn-bg": "#FBE0DE",
+        "attn-fg": "#9A1610",
+        "approval-dot": "#957000",
+        "approval-bg": "#FAF0D2",
+        "approval-fg": "#6B4E00",
+        "active-dot": "#1F8A3B",
+        "active-bg": "#DFF3E4",
+        "active-fg": "#16602A"
+    }
+}
+
+
+def test_status_colours_are_the_same_in_every_theme():
+    """Red needs you, amber waits for your approval, green runs: one set for dark modes, one for light modes, in every palette."""
+    for name, mode, t in all_blocks():
+        for key, value in STATUS[mode].items():
+            assert t[key] == value, (name, mode, key)
+        for s in ("active", "approval", "attn"):
+            assert t[f"pill-{s}-bg"] == t[f"{s}-bg"] and t[f"pill-{s}-fg"] == t[f"{s}-fg"], (name, mode, s)
+
+
+def test_status_colours_stand_out_in_every_theme():
+    for name, mode, t in all_blocks():
+        for s in ("active", "approval", "attn"):
+            for surface in ("bg", "top", "panel"):
+                assert contrast(t[f"{s}-dot"], t[surface]) >= 3, (name, mode, s, surface)
+            assert contrast(t[f"{s}-fg"], t[f"{s}-bg"]) >= 4.5, (name, mode, s)
+        # Red and green differ in lightness too, for people who do not tell them apart by hue.
+        assert contrast(t["attn-dot"], t["active-dot"]) >= 1.3, (name, mode)
+
+
+def test_retropunk_and_wachovsky_status_pills_use_their_status_colours():
+    for name, mode, t in theme_blocks():
+        if name not in ("retropunk", "wachovsky"):
+            continue
+        for pill, status in (("wait", "wait"),):
+            assert t[f"pill-{pill}-bg"] == t[f"{status}-bg"] and t[f"pill-{pill}-fg"] == t[f"{status}-fg"], (name, mode, pill)
+
+
+def test_everyday_readability():
+    """Field and button edges stand out from the card; in light modes, small grey text and the paused dot have margin."""
+    for name, mode, t in all_blocks():
+        assert contrast(t["line"], t["panel"]) >= 3, (name, mode, "line")
+        if mode == "light":
+            assert contrast(t["muted"], t["column"]) >= 5.5, (name, mode, "muted")
+            assert contrast(t["paused-dot"], t["panel"]) >= 4.5, (name, mode, "paused-dot")
 
 
 def test_contrast_rules():
