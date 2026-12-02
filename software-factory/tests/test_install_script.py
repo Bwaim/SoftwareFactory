@@ -93,6 +93,7 @@ echo "${{CURL_STUB_SCRIPT:-echo installer}}"''')
         "FACTORY_INSTALL_ARM64": "1",
         "FACTORY_INSTALL_BREW_PATHS": "/nonexistent/brew",
         "FACTORY_INSTALL_WARP_APP": "/nonexistent/Warp.app",
+        "FACTORY_INSTALL_ITERM_APP": "/nonexistent/iTerm.app",
         "FACTORY_LSREGISTER": "",
         "FACTORY_DASHBOARD_APP": str(work / "CAPTN Dashboard.app"),
     }
@@ -194,7 +195,7 @@ def test_missing_git_warns(release, env, work):
 
 def test_bad_terminal_from_the_environment_stops(release, env):
     r = run_install({**env, "FACTORY_INSTALL_TERMINAL": "kitty"})
-    assert r.returncode == 1 and "factory install: FACTORY_INSTALL_TERMINAL must be herdr or warp." in r.stderr
+    assert r.returncode == 1 and "factory install: FACTORY_INSTALL_TERMINAL must be herdr, warp or iterm." in r.stderr
 
 
 def test_asks_and_keeps_the_herdr_already_installed(release, env, work):
@@ -214,6 +215,48 @@ def test_asks_and_keeps_the_warp_already_installed(release, env, work):
     assert saved_terminal(env) == "warp" and "needed for tasks" not in r.stderr
 
 
+def test_asks_and_keeps_the_iterm_already_installed(release, env, work):
+    (work / "iTerm.app").mkdir(); write_stub(work / "fake bin/tmux", "exit 0")
+    r = run_with_answers({**env, "FACTORY_INSTALL_ITERM_APP": str(work / "iTerm.app")}, work, "3", "")
+    assert r.returncode == 0, r.stderr
+    assert "3) iTerm (found), with tmux" in r.stdout and "Choice [3]: " in r.stdout
+    assert saved_terminal(env) == "iterm" and "needed for tasks" not in r.stderr
+
+
+def test_list_iterm_has_iterm_and_tmux(release, env, work):
+    r = run_with_answers(env, work, "3", "")
+    assert "  2) [x] iTerm: shows each task in a tab\n  3) [x] tmux: keeps each task session running\n" in r.stdout
+
+
+def test_none_installed_can_choose_iterm(release, env, work):
+    r = run_with_answers(env, work, "4", "3", "")
+    assert "3) iTerm with tmux: https://iterm2.com" in r.stdout and saved_terminal(env) == "iterm"
+
+
+def test_saved_iterm_choice_is_kept_without_asking(release, env, work):
+    save_terminal_choice(env, "iterm"); (work / "iTerm.app").mkdir()
+    r = run_with_answers({**env, "FACTORY_INSTALL_ITERM_APP": str(work / "iTerm.app")}, work, "")
+    assert "Which one do you already have?" not in r.stdout and saved_terminal(env) == "iterm"
+
+
+def test_iterm_from_the_environment(release, env):
+    r = run_install({**env, "FACTORY_INSTALL_TERMINAL": "iterm"})
+    assert r.returncode == 0, r.stderr
+    assert saved_terminal(env) == "iterm" and "iTerm and tmux are needed for tasks" in r.stderr
+
+
+def test_list_intel_iterm_shows_iterm_and_tmux(release, env, work):
+    r = run_with_answers({**env, "FACTORY_INSTALL_ARM64": "0"}, work, "3", "")
+    tools = r.stdout.split("CAPTN needs these tools.")[1]
+    assert "iTerm" in tools and "tmux" in tools and "Herdr" not in tools
+
+
+def test_linux_without_herdr_saves_herdr_not_iterm(release, env, work):
+    r = run_with_answers({**env, "FACTORY_INSTALL_OS": "Linux"}, work, "")
+    assert r.returncode == 0, r.stderr
+    assert "Herdr is the one that works on Linux." in r.stdout and saved_terminal(env) == "herdr"
+
+
 def save_terminal_choice(env, terminal):
     path = Path(env["HOME"]) / ".config/software-factory/terminal"
     path.parent.mkdir(parents=True)
@@ -231,12 +274,12 @@ def test_saved_choice_is_kept_without_asking(release, env, work):
 
 def test_saved_choice_asks_again_when_herdr_and_warp_are_missing(release, env, work):
     save_terminal_choice(env, "herdr")
-    r = run_with_answers(env, work, "3", "2", "")
+    r = run_with_answers(env, work, "4", "2", "")
     assert "Which one do you already have?" in r.stdout and saved_terminal(env) == "warp"
 
 
 def test_none_installed_asks_which_to_install(release, env, work):
-    r = run_with_answers(env, work, "3", "2", "")
+    r = run_with_answers(env, work, "4", "2", "")
     assert r.returncode == 0, r.stderr
     assert "Which one would you like to install to use with CAPTN?" in r.stdout
     assert saved_terminal(env) == "warp"

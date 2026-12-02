@@ -4,7 +4,7 @@ from . import adapters, board, config, events, fsio, hidden, init, repo, state
 from .errors import DetailedError, FactoryError
 from .registry import CREATE_WORKTREE, level_roots, parse_step_text
 
-TERMINALS = ("herdr",)
+TERMINALS = ("herdr", "warp", "iterm")
 WORKTREE_STEP = CREATE_WORKTREE
 STEP_KEYS = ("worktree_root", "base_ref")
 MAX_COLUMN = 40

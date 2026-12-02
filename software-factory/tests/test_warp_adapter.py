@@ -28,10 +28,10 @@ def warp_env(tmp_path, monkeypatch, origin_repo):
     monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_TMUX_LOG", str(log))
     monkeypatch.setenv("FACTORY_WARP_TAB_CONFIGS", str(tmp_path / "tab_configs"))
-    monkeypatch.setattr(warp, "START_WAIT_SECONDS", 0.3)
-    monkeypatch.setattr(warp, "START_POLL_SECONDS", 0.05)
-    monkeypatch.setattr(warp, "PASTE_SETTLE_SECONDS", 0)
-    monkeypatch.setattr(warp, "WAIT_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(WarpAdapter, "START_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr(WarpAdapter, "START_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(WarpAdapter, "PASTE_SETTLE_SECONDS", 0)
+    monkeypatch.setattr(WarpAdapter, "WAIT_POLL_SECONDS", 0.05)
     adapter = WarpAdapter(repo.load_ctx(cwd=origin_repo))
     calls = lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
     return adapter, calls, tmp_path / "tab_configs"
@@ -51,13 +51,13 @@ def test_start_runs_claude_in_tmux_and_opens_a_warp_tab(warp_env, origin_repo):
     assert new[new.index("claude") + 1:] == [*ARGS, "--", prompt]
     text = (configs / "captn-t1-task.toml").read_text()
     assert 'title = "t1-task"' in text and f'directory = "{origin_repo / "wt"}"' in text
-    assert "exec " in text and "-L captn attach-session -t '=t1-task'" in text
+    assert "exec " in text and "-L captn attach-session -t '=t1-task:'" in text
     assert ["open", "warp://tab_config/captn-t1-task"] in calls()
 
 
 def test_start_returns_as_soon_as_the_first_prompt_hook_fired(warp_env, origin_repo, monkeypatch):
     adapter, calls, _ = warp_env
-    monkeypatch.setattr(warp, "START_WAIT_SECONDS", 30)
+    monkeypatch.setattr(WarpAdapter, "START_WAIT_SECONDS", 30)
     session_activity.record(adapter.ctx, SID, "prompt")
     adapter.start_session("t1", origin_repo, "p", ARGS)
     assert len(tmux_calls(calls, "capture-pane")) == 1
@@ -92,8 +92,8 @@ def test_send_prompt_pastes_then_presses_enter(warp_env, origin_repo):
     adapter.send_prompt(handle, "line one\nline two")
     tmux = [c[3:] for c in calls() if c[0] == "tmux" and c[3] in ("load-buffer", "paste-buffer", "send-keys")]
     assert tmux[0][-1] == {"stdin": "line one\nline two"}
-    assert tmux[1][:2] == ["paste-buffer", "-p"] and tmux[1][-1] == "=t1"
-    assert tmux[2] == ["send-keys", "-t", "=t1", "Enter"]
+    assert tmux[1][:2] == ["paste-buffer", "-p"] and tmux[1][-1] == "=t1:"
+    assert tmux[2] == ["send-keys", "-t", "=t1:", "Enter"]
 
 
 def test_calls_on_a_gone_session_fail(warp_env):
@@ -168,7 +168,7 @@ def test_attach_command_uses_the_captn_socket(warp_env, origin_repo):
     adapter, _, _ = warp_env
     handle = adapter.start_session("t1", origin_repo, "p", ARGS)
     argv = adapter.attach_command(handle)
-    assert argv[:3] == ["env", "-u", "TMUX"] and argv[4:] == ["-L", "captn", "attach-session", "-t", "=t1"]
+    assert argv[:3] == ["env", "-u", "TMUX"] and argv[4:] == ["-L", "captn", "attach-session", "-t", "=t1:"]
 
 
 def test_tmux_runs_without_the_calling_claude_session_variables(monkeypatch):
@@ -191,7 +191,7 @@ def test_close_stops_claude_and_removes_the_tab_config(warp_env, origin_repo):
     handle = adapter.start_session("t1", origin_repo, "p", ARGS)
     session_activity.record(adapter.ctx, SID, "stop")
     assert adapter.close(handle) == []
-    assert tmux_calls(calls, "send-keys")[-1] == ["send-keys", "-t", "=t1", "C-c", "C-c"]
+    assert tmux_calls(calls, "send-keys")[-1] == ["send-keys", "-t", "=t1:", "C-c", "C-c"]
     assert not adapter.exists(handle) and not (configs / "captn-t1.toml").exists()
     assert session_activity.read(adapter.ctx, SID) is None
     assert adapter.close(handle) == []

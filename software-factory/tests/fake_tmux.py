@@ -12,6 +12,13 @@ if tool == "tmux" and "load-buffer" in args:
     entry.append({"stdin": sys.stdin.read()})
 with open(log, "a") as f:
     f.write(json.dumps(entry) + "\n")
+if tool == "osascript":
+    script = args[1] if len(args) > 1 else ""
+    if "create tab" in script or "create window" in script:
+        print(os.environ.get("FAKE_ITERM_SESSION", "w0t1p0:ABC"))
+        sys.exit(int(os.environ.get("FAKE_ITERM_CREATE_EXIT", "0")))
+    print(os.environ.get("FAKE_ITERM_FOCUS", "found"))
+    sys.exit(int(os.environ.get("FAKE_OSASCRIPT_EXIT", "0")))
 if tool != "tmux":
     sys.exit(int(os.environ.get(f"FAKE_{tool.upper()}_EXIT", "0")))
 
@@ -32,8 +39,16 @@ def option(name):
     return args[args.index(name) + 1] if name in args else None
 
 
+PANE_COMMANDS = ("capture-pane", "send-keys", "paste-buffer", "display-message")
+
+
 def target():
-    return (option("-t") or "").lstrip("=")
+    """Like tmux 3.8: a pane command does not take a bare "=name" target, only "=name:" (the session's current pane)."""
+    t = option("-t") or ""
+    if command in PANE_COMMANDS and t.startswith("=") and ":" not in t:
+        sys.stderr.write(f"can't find pane: {t}\n")
+        sys.exit(1)
+    return t.lstrip("=").split(":")[0]
 
 
 if args[:2] != ["-L", "captn"]:
@@ -51,13 +66,25 @@ elif command == "kill-session":
 elif command == "rename-session":
     save([args[-1] if n == target() else n for n in names])
 elif command == "capture-pane":
+    target()
     sys.stdout.write(os.environ.get("FAKE_TMUX_SCREEN", "> \n"))
 elif command == "list-clients":
-    sys.stdout.write(os.environ.get("FAKE_TMUX_CLIENTS", ""))
+    if "#{client_tty}" in args:
+        if target() not in names:
+            sys.stderr.write("can't find session\n")
+            sys.exit(1)
+        sys.stdout.write(os.environ.get("FAKE_TMUX_CLIENT_TTYS", ""))
+    else:
+        sys.stdout.write(os.environ.get("FAKE_TMUX_CLIENTS", ""))
 elif command == "display-message":
+    target()
     sys.stdout.write(os.environ.get("FAKE_TMUX_PATH", "/tmp") + "\n")
 elif command in ("send-keys", "load-buffer", "paste-buffer"):
     if command != "load-buffer" and target() not in names:
+        sys.stderr.write("can't find session\n")
+        sys.exit(1)
+elif command == "set-option":
+    if target() not in names:
         sys.stderr.write("can't find session\n")
         sys.exit(1)
 else:

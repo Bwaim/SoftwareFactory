@@ -210,13 +210,29 @@ def test_server_serves_the_vendored_terminal_files(inited):
     try:
         i = info(inited.fdir)
         conn = http.client.HTTPConnection("127.0.0.1", i["port"], timeout=WAIT_SECONDS)
-        for path, kind in [("/static/xterm.js", "text/javascript"), ("/static/xterm.css", "text/css"), ("/static/addon-fit.js", "text/javascript"), ("/static/themes.css", "text/css")]:
+        for path, kind in [("/static/xterm.js", "text/javascript"), ("/static/xterm.css", "text/css"), ("/static/addon-fit.js", "text/javascript"), ("/static/addon-web-links.js", "text/javascript"), ("/static/themes.css", "text/css")]:
             conn.request("GET", path, headers={"Host": f"127.0.0.1:{i['port']}"})
             res = conn.getresponse()
             body = res.read()
             assert res.status == 200 and res.getheader("Content-Type").startswith(kind) and len(body) > 1000
     finally:
         inited.factory("server", "stop", check=False)
+
+
+def test_dashboard_terminal_opens_http_links_on_click():
+    for text in ("/static/addon-web-links.js", "window.WebLinksAddon", "new window.WebLinksAddon.WebLinksAddon(",
+                 "linkHandler:", "allowNonHttpProtocols: false", "function openLiveLink(", '"http:"', '"https:"',
+                 '"noopener,noreferrer"'):
+        assert text in PAGE, text
+
+
+def test_dashboard_terminal_maps_mac_shortcuts():
+    for text in ("attachCustomKeyEventHandler(onLiveKey)", "const LIVE_KEYS", 'key: "ArrowLeft", meta: true', r'send: "\x01"',
+                 r'send: "\x05"', r'send: "\x1bb"', r'send: "\x1bf"', r'send: "\x15"', r'send: "\x17"', r'send: "\x1bd"',
+                 r'send: "\x1f"', r'send: "\x1b\r"', r'send: "\x0c"', "term.clear()", "term.selectAll()", "ctrlKey",
+                 "event.isComposing"):
+        assert text in PAGE, text
+    assert "scrollToTop" not in PAGE
 
 
 def test_dashboard_page_has_the_live_terminal():
