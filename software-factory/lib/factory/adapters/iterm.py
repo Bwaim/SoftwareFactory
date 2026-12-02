@@ -163,6 +163,10 @@ class ItermAdapter(TmuxAdapter):
 
     def show(self, handle, cwd):
         try:
+            # iTerm titles a tab after its job, "tmux" for every task. tmux sends the session name as the title instead,
+            # and sends the new one after a rename.
+            self.tmux("set-option", "-t", self.target(handle), "set-titles", "on")
+            self.tmux("set-option", "-t", self.target(handle), "set-titles-string", "#S")
             handle["iterm_session"] = self.open_tab(handle)
         except AdapterError:
             try:

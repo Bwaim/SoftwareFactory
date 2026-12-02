@@ -65,9 +65,10 @@ class TmuxAdapter(Adapter):
             raise AdapterError(f"tmux {args[0]} failed: {(r.stderr or r.stdout).strip()}")
         return r
 
-    # The leading "=" makes tmux match the session name exactly, not as a prefix.
+    # The leading "=" makes tmux match the session name exactly, not as a prefix. The trailing ":" makes it a target for pane
+    # commands too (capture-pane, send-keys, paste-buffer, display-message): tmux 3.8 answers "can't find pane" to a bare "=name".
     def target(self, handle):
-        return f"={handle['agent']}"
+        return f"={handle['agent']}:"
 
     def exists(self, handle):
         return self.tmux("has-session", "-t", self.target(handle), check=False).returncode == 0

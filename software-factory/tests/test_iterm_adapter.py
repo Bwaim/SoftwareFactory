@@ -70,7 +70,19 @@ def test_start_opens_an_iterm_tab_attached_to_tmux(iterm_env, origin_repo):
     script, argv = osa[2], osa[3:]
     assert "create tab with default profile command" in script and "t1-task" not in script
     assert argv[1] == "t1-task" and not argv[0].startswith("exec ")
-    assert "-L captn attach-session -t '=t1-task'" in argv[0]
+    assert "-L captn attach-session -t '=t1-task:'" in argv[0]
+
+
+def test_tab_title_follows_the_tmux_session_name(iterm_env, origin_repo):
+    """iTerm titles a tab after its job ("tmux"); tmux sends the session name as the title, renames included."""
+    adapter, calls = iterm_env
+    adapter.start_session("t1", origin_repo, "p", ARGS)
+    assert tmux_calls(calls, "set-option") == [
+        ["set-option", "-t", "=t1:", "set-titles", "on"],
+        ["set-option", "-t", "=t1:", "set-titles-string", "#S"],
+    ]
+    order = [c[0] if c[0] == "osascript" else c[3] for c in calls()]
+    assert order.index("set-option") < order.index("osascript")
 
 
 def test_start_cleans_up_when_the_tab_does_not_open(iterm_env, origin_repo, monkeypatch):

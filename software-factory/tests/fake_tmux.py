@@ -39,8 +39,16 @@ def option(name):
     return args[args.index(name) + 1] if name in args else None
 
 
+PANE_COMMANDS = ("capture-pane", "send-keys", "paste-buffer", "display-message")
+
+
 def target():
-    return (option("-t") or "").lstrip("=")
+    """Like tmux 3.8: a pane command does not take a bare "=name" target, only "=name:" (the session's current pane)."""
+    t = option("-t") or ""
+    if command in PANE_COMMANDS and t.startswith("=") and ":" not in t:
+        sys.stderr.write(f"can't find pane: {t}\n")
+        sys.exit(1)
+    return t.lstrip("=").split(":")[0]
 
 
 if args[:2] != ["-L", "captn"]:
@@ -58,6 +66,7 @@ elif command == "kill-session":
 elif command == "rename-session":
     save([args[-1] if n == target() else n for n in names])
 elif command == "capture-pane":
+    target()
     sys.stdout.write(os.environ.get("FAKE_TMUX_SCREEN", "> \n"))
 elif command == "list-clients":
     if "#{client_tty}" in args:
@@ -68,9 +77,14 @@ elif command == "list-clients":
     else:
         sys.stdout.write(os.environ.get("FAKE_TMUX_CLIENTS", ""))
 elif command == "display-message":
+    target()
     sys.stdout.write(os.environ.get("FAKE_TMUX_PATH", "/tmp") + "\n")
 elif command in ("send-keys", "load-buffer", "paste-buffer"):
     if command != "load-buffer" and target() not in names:
+        sys.stderr.write("can't find session\n")
+        sys.exit(1)
+elif command == "set-option":
+    if target() not in names:
         sys.stderr.write("can't find session\n")
         sys.exit(1)
 else:

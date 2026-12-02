@@ -51,7 +51,7 @@ def test_start_runs_claude_in_tmux_and_opens_a_warp_tab(warp_env, origin_repo):
     assert new[new.index("claude") + 1:] == [*ARGS, "--", prompt]
     text = (configs / "captn-t1-task.toml").read_text()
     assert 'title = "t1-task"' in text and f'directory = "{origin_repo / "wt"}"' in text
-    assert "exec " in text and "-L captn attach-session -t '=t1-task'" in text
+    assert "exec " in text and "-L captn attach-session -t '=t1-task:'" in text
     assert ["open", "warp://tab_config/captn-t1-task"] in calls()
 
 
@@ -92,8 +92,8 @@ def test_send_prompt_pastes_then_presses_enter(warp_env, origin_repo):
     adapter.send_prompt(handle, "line one\nline two")
     tmux = [c[3:] for c in calls() if c[0] == "tmux" and c[3] in ("load-buffer", "paste-buffer", "send-keys")]
     assert tmux[0][-1] == {"stdin": "line one\nline two"}
-    assert tmux[1][:2] == ["paste-buffer", "-p"] and tmux[1][-1] == "=t1"
-    assert tmux[2] == ["send-keys", "-t", "=t1", "Enter"]
+    assert tmux[1][:2] == ["paste-buffer", "-p"] and tmux[1][-1] == "=t1:"
+    assert tmux[2] == ["send-keys", "-t", "=t1:", "Enter"]
 
 
 def test_calls_on_a_gone_session_fail(warp_env):
@@ -168,7 +168,7 @@ def test_attach_command_uses_the_captn_socket(warp_env, origin_repo):
     adapter, _, _ = warp_env
     handle = adapter.start_session("t1", origin_repo, "p", ARGS)
     argv = adapter.attach_command(handle)
-    assert argv[:3] == ["env", "-u", "TMUX"] and argv[4:] == ["-L", "captn", "attach-session", "-t", "=t1"]
+    assert argv[:3] == ["env", "-u", "TMUX"] and argv[4:] == ["-L", "captn", "attach-session", "-t", "=t1:"]
 
 
 def test_tmux_runs_without_the_calling_claude_session_variables(monkeypatch):
@@ -191,7 +191,7 @@ def test_close_stops_claude_and_removes_the_tab_config(warp_env, origin_repo):
     handle = adapter.start_session("t1", origin_repo, "p", ARGS)
     session_activity.record(adapter.ctx, SID, "stop")
     assert adapter.close(handle) == []
-    assert tmux_calls(calls, "send-keys")[-1] == ["send-keys", "-t", "=t1", "C-c", "C-c"]
+    assert tmux_calls(calls, "send-keys")[-1] == ["send-keys", "-t", "=t1:", "C-c", "C-c"]
     assert not adapter.exists(handle) and not (configs / "captn-t1.toml").exists()
     assert session_activity.read(adapter.ctx, SID) is None
     assert adapter.close(handle) == []
