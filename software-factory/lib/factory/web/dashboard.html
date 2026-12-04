@@ -1974,7 +1974,7 @@ function setTermStatus(live, text, busy = false) {
   status.querySelector(".tstatus-text").textContent = text;
 }
 
-state.live = { id: null, term: null, fit: null, abort: null, observer: null, queue: "", sending: false, connected: false, size: "", fitTimer: null };
+state.live = { id: null, term: null, fit: null, abort: null, observer: null, queue: "", sending: false, connected: false, size: "", fitTimer: null, mouse: new Set(), wheel: 0 };
 let xtermLoading = null;
 function loadXterm() {
   if (window.Terminal && window.FitAddon && window.WebLinksAddon) return Promise.resolve();
@@ -2015,6 +2015,9 @@ async function startLive() {
   Object.assign(L, { term, fit, size: `${term.cols}x${term.rows}` });
   term.onData(queueLive);
   term.attachCustomKeyEventHandler(onLiveKey);
+  term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => liveMouseMode(params, true));
+  term.parser.registerCsiHandler({ prefix: "?", final: "l" }, (params) => liveMouseMode(params, false));
+  term.attachCustomWheelEventHandler(onLiveWheel);
   L.observer = new ResizeObserver(scheduleFit);
   L.observer.observe(byId("live-host"));
   try {
@@ -2087,6 +2090,42 @@ function onLiveKey(event) {
   }
   return false;
 }
+/** Mouse modes a program can turn on: the tracking modes (X10, normal, highlight, button, any event) and the encodings (UTF-8, SGR, urxvt, SGR pixels). */
+const LIVE_MOUSE_MODES = new Set([9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016]);
+const LIVE_MOUSE_TRACKING = [9, 1000, 1001, 1002, 1003];
+/** herdr turns mouse tracking on, and xterm would then send each click and drag to it: no text could be selected, and on macOS
+ * no key forces a selection. The terminal keeps the mouse for itself, so a drag selects text and Cmd+C copies it. It only notes
+ * the modes the program asked for, to send it the wheel (onLiveWheel). A sequence that mixes other modes goes to xterm as is. */
+function liveMouseMode(params, on) {
+  const modes = params.map((p) => (Array.isArray(p) ? p[0] : p));
+  if (!modes.length || !modes.every((m) => LIVE_MOUSE_MODES.has(m))) return false;
+  const mouse = state.live.mouse;
+  for (const m of modes) { if (on) mouse.add(m); else mouse.delete(m); }
+  return true;
+}
+/** The report of one mouse button at a cell (1-based), in the encoding the program asked for: SGR, or else the X10 bytes. */
+function liveMouseReport(button, col, row) {
+  if (state.live.mouse.has(1006)) return `\x1b[<${button};${col};${row}M`;
+  if (col > 223 || row > 223) return "";
+  return "\x1b[M" + String.fromCharCode(32 + button, 32 + col, 32 + row);
+}
+/** With the program's mouse tracking on, the wheel scrolls the program, as it would in a terminal app; it has no scrollback
+ * of its own here. Otherwise xterm scrolls as usual. Small trackpad steps add up to whole rows. */
+function onLiveWheel(event) {
+  const L = state.live, term = L.term;
+  if (!term || !L.connected || !LIVE_MOUSE_TRACKING.some((m) => L.mouse.has(m))) return true;
+  event.preventDefault();
+  const box = term.element.querySelector(".xterm-screen").getBoundingClientRect();
+  const cellHeight = box.height / term.rows || 1;
+  L.wheel += event.deltaMode === 0 ? event.deltaY : event.deltaY * cellHeight;
+  const steps = Math.trunc(L.wheel / cellHeight);
+  if (!steps) return false;
+  L.wheel -= steps * cellHeight;
+  const col = Math.min(term.cols, Math.max(1, Math.floor((event.clientX - box.left) / box.width * term.cols) + 1));
+  const row = Math.min(term.rows, Math.max(1, Math.floor((event.clientY - box.top) / box.height * term.rows) + 1));
+  queueLive(liveMouseReport(steps < 0 ? 64 : 65, col, row).repeat(Math.abs(steps)));
+  return false;
+}
 function queueLive(data) {
   const L = state.live;
   if (!L.connected || !data) return;
@@ -2122,7 +2161,7 @@ function stopLive() {
   if (L.observer) L.observer.disconnect();
   if (L.term) L.term.dispose();
   clearTimeout(L.fitTimer);
-  Object.assign(L, { id: null, term: null, fit: null, abort: null, observer: null, queue: "", connected: false, size: "" });
+  Object.assign(L, { id: null, term: null, fit: null, abort: null, observer: null, queue: "", connected: false, size: "", mouse: new Set(), wheel: 0 });
 }
 
 const WIDTH_STEP = 16;
