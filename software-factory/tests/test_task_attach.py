@@ -235,6 +235,17 @@ def test_dashboard_terminal_maps_mac_shortcuts():
     assert "scrollToTop" not in PAGE
 
 
+def test_dashboard_terminal_keeps_the_mouse_for_text_selection():
+    # herdr turns on mouse tracking (?1000h, ?1002h, ?1003h, ?1006h): xterm would send each drag to it, and on macOS no
+    # key forces a selection. The page swallows those modes, so a drag selects text, and sends the wheel to herdr itself.
+    for text in ("const LIVE_MOUSE_MODES = new Set([9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016])",
+                 'term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => liveMouseMode(params, true))',
+                 'term.parser.registerCsiHandler({ prefix: "?", final: "l" }, (params) => liveMouseMode(params, false))',
+                 "term.attachCustomWheelEventHandler(onLiveWheel)", "function liveMouseReport(", "`\\x1b[<${button};${col};${row}M`"):
+        assert text in PAGE, text
+    assert "mouse: new Set()" in PAGE.split("function stopLive()")[1].split("\n}")[0]
+
+
 def test_dashboard_page_has_the_live_terminal():
     for text in ('id="live-host"', "/static/xterm.js", "/attach/stream`", "/attach/input`", "/attach/resize`", "toggleTask("):
         assert text in PAGE
