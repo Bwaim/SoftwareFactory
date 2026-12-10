@@ -83,6 +83,7 @@ def start(ctx, tid, entry, step):
 
     def change(t):
         t["started"] = t["position"]
+        t["slash_sent"] = False
         pending.extend(on_start(ctx, t, entry, step))
 
     task = state.update(ctx, tid, change)
@@ -102,11 +103,22 @@ def step_line(task):
     return f"Step {task['position'] + 1} of {len(task['steps'])}: {state.step_path_str(task)}"
 
 
-def render_step(task, entry, step, values):
+def render_step(ctx, task, entry, step, values):
     prompt = render.fill(step.body, key_values(task), values) if step.type == "ai" else ""
     model, effort = settings(entry, step)
+    slash = type_slash(ctx, task, step, prompt)
     return render.step_text(step, prompt, step_line(task), keys.outputs_of(step), model, effort, loops.controlled_keys(task, step),
-                            exclusive=step.exclusive)
+                            exclusive=step.exclusive, slash=slash)
+
+
+def type_slash(ctx, task, step, prompt):
+    if step.type != "ai" or step.run_in == "subagent" or not render.is_slash(prompt):
+        return None
+    if task.get("slash_sent"):
+        return "sent"
+    session.send_prompt(ctx, task["id"], render.split_slash(prompt)[0])
+    state.update(ctx, task["id"], lambda t: t.update(slash_sent=True))
+    return "typed"
 
 
 def render_missing(task, step, missing):
@@ -137,8 +149,8 @@ def next_step(ctx, tid):
                 return EXCLUSIVE_WAIT.format(id=step.id, name=step.exclusive, holder=holder)
         task = start(ctx, tid, entry, step)
     elif step.exclusive and exclusive.read(ctx, step.exclusive)["holder"] != tid:
-        return render_step(task, entry, step, values) + "\n\n" + render.released_line(step.exclusive)
-    return render_step(task, entry, step, values)
+        return render_step(ctx, task, entry, step, values) + "\n\n" + render.released_line(step.exclusive)
+    return render_step(ctx, task, entry, step, values)
 
 
 def require_not_queued(task):

@@ -2,7 +2,7 @@ import re
 
 import yaml
 
-from . import keys
+from . import keys, render
 
 STEP_ID_RE = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 EXCLUSIVE_RE = re.compile(r"[a-z][a-z0-9_-]*")
@@ -65,6 +65,8 @@ def check_body(stype, manifest, body, config, errors):
                 errors.append(f"The placeholder {{{{config.{name}}}}} uses a config key that `config` does not declare.")
         if not text.strip():
             errors.append("The prompt is empty.")
+        if manifest.get("run_in") == "subagent" and render.is_slash(text):
+            errors.append("A slash step cannot run in a subagent. Remove `run_in: subagent`.")
     elif stype == "command":
         if keys.has_placeholder(text):
             errors.append("A command cannot use `{{...}}` placeholders. Use $FACTORY_KEY_<KEY> and $FACTORY_CONFIG_<KEY>.")

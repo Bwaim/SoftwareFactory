@@ -133,6 +133,11 @@ A step file is YAML frontmatter between two `---` lines, then the body.
 - `{{config.<key>}}` needs the key in `config`. If not, the step does not load.
 - Single braces, like `{name}`, stay text.
 - Do not list the outputs or write "run factory done" in the prompt. The factory adds a footer with each output, the `factory state set` command for it, the `done_when` text and the end line.
+- A slash step is an `ai` step whose first non-empty line starts with a slash command, like `/plugin:skill <args>`. `factory next` types the first line into the task session as a user message, so Claude Code starts the command. The output of `factory next` shows the other lines of the body and the footer, and tells the agent to end its turn.
+  - Use a slash step to start a skill that only a user can start. Never write "Run `/plugin:skill`" in a normal body, because the agent cannot start such a skill.
+  - Put the command and all its arguments on the first line. The other lines are not command arguments. The agent reads them before the command starts.
+  - A slash step cannot have `run_in: subagent`. The step does not load.
+  - A path like `/tmp/x` at the start of the body does not make a slash step.
 
 ### `command` step
 
