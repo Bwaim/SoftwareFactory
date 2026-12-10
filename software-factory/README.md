@@ -690,6 +690,17 @@ You can also set it in the "Settings" popup.
 
 `factory done` checks, in this order: every output that is not optional is set, every `file` output points to a path that exists, a `command` step's last `factory run-command` exited with 0, then the `done_check`.
 
+### Slash steps
+
+A slash step is an `ai` step whose body starts with a slash command, for example `/mattpocock-skills:grill-with-docs {{prompt}}`.
+
+- `factory next` types the first line of the body into the task session as a user message. Claude Code then starts the command, also when the skill sets `disable-model-invocation: true`.
+- Only the first line is typed, because Claude Code treats a typed message of more than about 3 lines as pasted text and does not start the command. Put the command and all its arguments on the first line.
+- The output of `factory next` shows the other lines of the body, the outputs, the `done_when` text and the end line, and tells the agent to end its turn. Claude Code runs the typed command when the turn ends.
+- A second `factory next` on the same step does not type the first line again. After `factory goto` or a loop jump back to the step, `factory next` types it again.
+- If the factory cannot type the first line, `factory next` fails and logs `prompt_failed`. Examples are a question box in the session, a session that is gone, or a terminal that cannot type. Run `factory next` again after you fix the cause.
+- A slash step cannot have `run_in: subagent`, because a subagent cannot receive a typed message. The step does not load.
+
 ### Pipeline fields
 
 - `id`, `description`

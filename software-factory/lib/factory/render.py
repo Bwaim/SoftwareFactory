@@ -1,3 +1,5 @@
+import re
+
 from . import keys
 
 NOT_SET = "(not set)"
@@ -14,6 +16,21 @@ COMMAND_RUN = "Run `factory run-command`. It runs the step command and prints it
 COMMAND_OUTPUTS = "The command sets these outputs. Never set them yourself and never write their files. If one is missing, run `factory block` and tell the user that the step command did not set it."
 COMMAND_RETRY = "If the exit code is not 0, fix the cause or ask the user, then run `factory run-command` again."
 SEPARATOR = "---"
+SLASH_RE = re.compile(r"/[A-Za-z0-9][\w.-]*(:[\w.-]+)?(\s|$)")
+SLASH_TYPED = "The factory typed this step into the session as your next message. End your turn now."
+SLASH_SENT = "The factory already typed this step into the session as a message."
+
+
+def split_slash(text):
+    lines = (text or "").strip().splitlines()
+    first = lines[0].rstrip() if lines else ""
+    if SLASH_RE.match(first) is None:
+        return None
+    return first, "\n".join(lines[1:]).strip("\n")
+
+
+def is_slash(text):
+    return split_slash(text) is not None
 
 
 def fill(text, values, config_values):
@@ -100,12 +117,20 @@ def command_text(step_line, step, outputs, extra=()):
     return "\n".join(lines + [COMMAND_RETRY] + IF_NEEDED + [end_line(step)])
 
 
-def step_text(step, prompt, step_line, outputs, model=None, effort=None, loop_keys=(), exclusive=None):
+def slash_text(rest, step_line, step, outputs, typed, extra=()):
+    lines = footer(step_line, step, outputs, end_line(step), True, extra)[2:]
+    body = [rest, ""] if rest else []
+    return "\n".join([step_line] + body + lines + [SLASH_TYPED if typed else SLASH_SENT])
+
+
+def step_text(step, prompt, step_line, outputs, model=None, effort=None, loop_keys=(), exclusive=None, slash=None):
     extra = loop_lines(step, loop_keys)
     if exclusive:
         extra.append(exclusive_line(exclusive))
     if step.type == "command":
         return command_text(step_line, step, outputs, extra)
+    if slash is not None:
+        return slash_text(split_slash(prompt)[1], step_line, step, outputs, slash == "typed", extra)
     if step.run_in == "subagent":
         return subagent_text(prompt, step_line, step, outputs, model, effort, extra)
     return prompt_with_footer(prompt, step_line, step, outputs, end_line(step), True, extra)
