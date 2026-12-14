@@ -183,11 +183,7 @@ class TmuxAdapter(Adapter):
             time.sleep(self.WAIT_POLL_SECONDS)
 
     def notify(self, text):
-        if notifier.send(text):
-            return
-        script = (f'on run argv\ndisplay notification (item 1 of argv) with title "{notifier.TITLE}" '
-                  f'sound name "{notifier.SOUND}"\nend run')
-        subprocess.run(["osascript", "-e", script, text], capture_output=True)
+        notifier.show(text)
 
     def show(self, handle, cwd):
         raise NotImplementedError

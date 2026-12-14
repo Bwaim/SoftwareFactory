@@ -360,3 +360,20 @@ def test_folder_task_plain_closes_its_workspace(herdr_env, plain):
     adapter = HerdrAdapter(repo.load_ctx(cwd=plain))
     adapter.close(adapter.start_session("t1", plain, "p", []))
     assert closed(calls()) == ["w7"]
+
+
+def test_notify_on_macos_goes_to_notification_center(herdr_env, monkeypatch):
+    adapter, _ = herdr_env
+    shown = []
+    monkeypatch.setattr("factory.adapters.herdr.sys.platform", "darwin")
+    monkeypatch.setattr("factory.adapters.herdr.notifier.show", shown.append)
+    monkeypatch.setattr("factory.adapters.herdr.run", lambda *a, **k: pytest.fail("herdr was called"))
+    adapter.notify('Task "t1" is blocked')
+    assert shown == ['Task "t1" is blocked']
+
+
+def test_notify_elsewhere_uses_the_herdr_toast(herdr_env, monkeypatch):
+    adapter, calls = herdr_env
+    monkeypatch.setattr("factory.adapters.herdr.sys.platform", "linux")
+    adapter.notify("hi")
+    assert ["notification", "show", "CAPTN Factory", "--body", "hi", "--sound", "request"] in calls()
