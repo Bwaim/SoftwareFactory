@@ -48,7 +48,7 @@ final class PipeReader {
 }
 
 enum Command {
-    static func run(_ executable: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval) -> CommandResult? {
+    static func run(_ executable: String, _ arguments: [String], environment: [String: String], timeout: TimeInterval, stopSignal: Int32 = SIGTERM) -> CommandResult? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -69,7 +69,7 @@ enum Command {
         output.start()
         errors.start()
         guard finished.wait(timeout: .now() + timeout) == .success else {
-            process.terminate()
+            kill(process.processIdentifier, stopSignal)
             return nil
         }
         return CommandResult(status: process.terminationStatus, output: output.text(), error: errors.text())
@@ -83,10 +83,20 @@ enum LoginEnvironment {
     static func load() -> [String: String] {
         let current = ProcessInfo.processInfo.environment
         let shell = current["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
-        let result = Command.run(shell, ["-l", "-c", "env -0"], environment: current, timeout: loginShellSeconds)
-        guard let output = result?.output else { return current }
-        let parsed = parse(output)
-        return parsed["PATH"] == nil ? current : parsed
+        for flags in [["-l", "-i"], ["-l"]] {
+            if let values = shellEnvironment(shell, flags, environment: current) { return values }
+        }
+        return current
+    }
+
+    static func shellEnvironment(_ shell: String, _ flags: [String], environment: [String: String]) -> [String: String]? {
+        let marker = "CAPTN_ENV_" + UUID().uuidString
+        let script = "printf '%s\\0' \(marker); env -0; printf '%s\\0' \(marker)"
+        guard let output = Command.run(shell, flags + ["-c", script], environment: environment, timeout: loginShellSeconds, stopSignal: SIGKILL)?.output else { return nil }
+        let parts = output.components(separatedBy: marker + "\0")
+        guard parts.count >= 3 else { return nil }
+        let parsed = parse(parts[1])
+        return parsed["PATH"] == nil ? nil : parsed
     }
 
     static func parse(_ text: String) -> [String: String] {
