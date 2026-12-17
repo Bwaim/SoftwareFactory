@@ -157,6 +157,9 @@ button.launch::before { content: "+"; font-size: 1.4em; font-weight: 600; line-h
 .card .row a { text-decoration: none; font-weight: 700; }
 .card .title { font-weight: 600; font-size: 14px; line-height: 1.35; }
 .page-title { margin: 0 0 12px; font-size: 20px; font-weight: 800; }
+.page-head { display: flex; align-items: center; gap: 12px; max-width: 960px; margin-bottom: 12px; }
+.page-head .page-title { flex: 1; margin: 0; }
+.import-files { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
 .pipeline-list { display: flex; flex-direction: column; gap: 8px; max-width: 960px; }
 .pipeline-row { flex-direction: row; align-items: center; gap: 16px; }
 .pipeline-row .pipeline-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -1528,7 +1531,9 @@ const BUILTIN_EXPORT = "Built-in pipelines cannot be exported: everyone already 
 function pipelinesView() {
   const root = el("div");
   const ws = currentWorkspace();
-  if (ws) root.append(el("h2", { class: "page-title" }, `Pipelines of ${ws.name}`));
+  root.append(el("div", { class: "page-head" },
+    el("h2", { class: "page-title" }, ws ? `Pipelines of ${ws.name}` : "Pipelines"),
+    button("Import", chooseBundle, { cls: "primary" })));
   if (!state.pipelines) {
     loadPipelines();
     root.append(el("p", { class: "muted" }, "Loading the pipelines…"));
@@ -1570,6 +1575,64 @@ async function exportPipeline(id) {
   } catch (e) { status = { text: "Error: " + e.message, error: true }; }
   state.pipelineStatus.set(id, status);
   if (state.view === "pipelines") render();
+}
+const PIPELINE_ID = /^[a-z][a-z0-9_-]*$/;
+/** Import asks for a .factory.json file: from an export of this dashboard, the pipeline editor or another developer. */
+function chooseBundle() {
+  const input = el("input", { type: "file", accept: ".json,application/json", hidden: "" });
+  input.addEventListener("change", async () => {
+    const file = input.files && input.files[0];
+    input.remove();
+    if (file) await previewImport(await file.text());
+  });
+  document.body.append(input);
+  input.click();
+}
+/** A dry run first; a pipeline whose name is taken asks for a new one, then the preview lists every file before anything is written. */
+async function previewImport(text, newId) {
+  const sent = { text, target: "local" };
+  if (newId) sent.new_id = newId;
+  let plan;
+  try { plan = await api("/api/share/import/dry-run", sent); } catch (e) { return; }
+  if (plan.name_taken) return askNewName(text, plan);
+  showImportPlan(sent, plan);
+}
+function askNewName(text, plan) {
+  const name = el("input", { type: "text", id: "import-new-id", value: plan.id + "-2", autocomplete: "off", spellcheck: "false" });
+  const problem = el("div", { class: "warning", role: "alert" });
+  const taken = new Set((state.pipelines || []).map((p) => p.id));
+  const go = button("Continue", async () => {
+    const id = name.value.trim();
+    if (!PIPELINE_ID.test(id)) { problem.textContent = "Use lower case letters, digits, - and _, starting with a letter."; return; }
+    if (taken.has(id)) { problem.textContent = `A pipeline named ${id} already exists too.`; return; }
+    closeModal();
+    await previewImport(text, id);
+  }, { cls: "primary" });
+  name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } });
+  showModal({ title: "Choose a new name", dismissable: true, content: [
+    el("p", {}, `A pipeline named ${plan.id} already exists (${plan.name_taken}). Enter a name for the imported one.`),
+    field("New name", name), problem,
+    el("div", { class: "buttons" }, button("Cancel", closeModal), go)] });
+  name.focus();
+  name.select();
+}
+function showImportPlan(sent, plan) {
+  const list = el("ul", { class: "import-files" });
+  for (const f of plan.files) list.append(el("li", {}, el("span", { class: "pill level" }, f.status), " ", f.path, f.role === "script" || f.runs_shell ? " · runs shell commands" : ""));
+  const notes = plan.warnings.map((w) => el("div", { class: "warning" }, "Warning: " + w));
+  if (plan.conflicts) notes.push(el("div", { class: "warning" }, "Some files already exist and differ: importing replaces them."));
+  const go = button(plan.conflicts ? "Replace and import" : "Import", async () => {
+    const done = await api("/api/share/import", { ...sent, replace: !!plan.conflicts });
+    closeModal();
+    state.pipelines = null;
+    if (!state.pipelineStatus) state.pipelineStatus = new Map();
+    if (done.kind === "pipeline") state.pipelineStatus.set(done.id, { text: `Imported ${done.written.length} file${done.written.length === 1 ? "" : "s"}.` });
+    render();
+  }, { cls: "primary" });
+  showModal({ title: `Import the ${plan.kind} ${plan.id}`, dismissable: true, content: [
+    el("p", { class: "muted" }, "Into this workspace. Nothing is written before you confirm."), list, ...notes,
+    el("div", { class: "buttons" }, button("Cancel", closeModal), go)] });
+  go.focus();
 }
 /** In the dashboard app a save panel asks where; in a browser the file downloads. */
 async function saveBundle(text, filename) {

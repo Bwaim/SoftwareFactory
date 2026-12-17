@@ -562,3 +562,33 @@ def test_staging_ignores_broken_symlinks_and_other_files(inited):
     text = share.bundle_text(mk(files=[step_file("a")]))
     result = share.import_bundle(ctx_of(inited), text)
     assert (steps / "a.md").exists() and result["written"]
+
+
+def test_import_under_a_new_name_when_the_name_is_taken(inited):
+    import json
+    write_step(inited.fdir, "s", {"type": "command"}, "true\n")
+    p = write_pipeline(inited.fdir, {"id": "p", "description": "Mine", "steps": ["s"]})
+    text = json.dumps(share.export(ctx_of(inited), "pipeline", "p")["bundle"])
+    ctx = ctx_of(inited)
+    plan = share.import_bundle(ctx, text, dry_run=True)
+    assert plan["name_taken"] == "local"
+    plan = share.import_bundle(ctx, text, dry_run=True, new_id="p-copy")
+    assert plan["name_taken"] is None and plan["id"] == "p-copy" and plan["files"][0]["path"] == "pipelines/p-copy.yaml"
+    share.import_bundle(ctx, text, new_id="p-copy")
+    copy = yaml.safe_load((p.parent / "p-copy.yaml").read_text())
+    assert copy["id"] == "p-copy" and copy["description"] == "Mine" and copy["steps"] == ["s"]
+    assert yaml.safe_load(p.read_text())["id"] == "p"
+
+
+def test_new_name_must_be_a_valid_id_on_a_pipeline_bundle(inited):
+    import json
+    write_step(inited.fdir, "s", {"type": "command"}, "true\n")
+    write_pipeline(inited.fdir, {"id": "p", "steps": ["s"]})
+    ctx = ctx_of(inited)
+    text = json.dumps(share.export(ctx, "pipeline", "p")["bundle"])
+    with pytest.raises(FactoryError, match="is not a valid pipeline id"):
+        share.import_bundle(ctx, text, dry_run=True, new_id="Bad Name")
+    step_text = json.dumps(share.export(ctx, "step", "s")["bundle"])
+    with pytest.raises(FactoryError, match="Only a pipeline bundle"):
+        share.import_bundle(ctx, step_text, dry_run=True, new_id="x")
+    assert share.import_bundle(ctx, step_text, dry_run=True)["name_taken"] is None

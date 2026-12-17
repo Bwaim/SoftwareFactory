@@ -417,15 +417,45 @@ def import_warnings(ctx, parsed, target, reg):
     return warnings
 
 
-def import_bundle(ctx, text, target="local", replace=False, dry_run=False):
+def renamed(text, new_id):
+    """The bundle text with its pipeline under `new_id`: the bundle id, the pipeline file name and its `id:` line."""
+    if not is_valid_id(new_id):
+        raise FactoryError(f"`{new_id}` is not a valid pipeline id: lower case letters, digits, `-` and `_`, starting with a letter.")
+    data = json.loads(unfence(text.lstrip("\ufeff").strip())) if isinstance(text, str) else None
+    if not isinstance(data, dict) or data.get("kind") != "pipeline" or not isinstance(data.get("files"), list) or not data["files"]:
+        raise FactoryError("Only a pipeline bundle can be imported under a new name.")
+    old_id, first = data.get("id"), data["files"][0]
+    if not isinstance(first, dict) or first.get("path") != f"pipelines/{old_id}.yaml" or not isinstance(first.get("text"), str):
+        raise FactoryError("The bundle's first file must be its pipeline.")
+    data["id"] = new_id
+    first["path"] = f"pipelines/{new_id}.yaml"
+    first["text"] = re.sub(rf"^id:[ \t]*['\"]?{re.escape(old_id)}['\"]?[ \t]*$", f"id: {new_id}", first["text"], count=1, flags=re.M)
+    return json.dumps(data)
+
+
+def name_taken(ctx, parsed):
+    """Where a pipeline with the bundle's id already exists for this workspace, or None."""
+    if parsed.kind != "pipeline":
+        return None
+    existing = Registry.load(ctx).pipelines.get(parsed.id)
+    return LEVEL_NAMES.get(existing.level, existing.level) if existing else None
+
+
+def import_bundle(ctx, text, target="local", replace=False, dry_run=False, new_id=None):
     if target not in ("local", "generic"):
         raise FactoryError(TARGET_REFUSAL)
+    if new_id:
+        try:
+            text = renamed(text, new_id)
+        except (ValueError, RecursionError):
+            raise FactoryError("The bundle is not valid JSON.")
     parsed = parse(text)
     root = catalog.dest_root(ctx, target)
     try:
         plan, items = plan_import(ctx, parsed, target, root)
     except (TypeError, AttributeError, ValueError) as e:
         raise FactoryError(f"The bundle is not valid: {e}")
+    plan["name_taken"] = name_taken(ctx, parsed)
     if dry_run:
         return plan
     if plan["conflicts"] and not replace:

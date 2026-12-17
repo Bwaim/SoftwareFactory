@@ -559,3 +559,16 @@ def test_each_pipeline_row_exports_its_bundle():
     assert "status = { text: await saveBundle(text, result.filename), warnings: result.warnings };" in exp
     save = func_src("saveBundle")
     assert 'app.postMessage({ type: "save-file", filename, text })' in save and "download: filename" in save
+
+
+def test_pipelines_page_imports_a_bundle_and_asks_a_new_name_when_taken():
+    assert 'button("Import", chooseBundle, { cls: "primary" })' in func_src("pipelinesView")
+    assert 'el("input", { type: "file", accept: ".json,application/json", hidden: "" })' in func_src("chooseBundle")
+    preview = func_src("previewImport")
+    assert 'await api("/api/share/import/dry-run", sent)' in preview and "if (newId) sent.new_id = newId;" in preview
+    assert "if (plan.name_taken) return askNewName(text, plan);" in preview
+    ask = func_src("askNewName")
+    assert "if (!PIPELINE_ID.test(id))" in ask and "await previewImport(text, id);" in ask
+    plan = func_src("showImportPlan")
+    assert 'await api("/api/share/import", { ...sent, replace: !!plan.conflicts })' in plan
+    assert 'plan.conflicts ? "Replace and import" : "Import"' in plan and "state.pipelines = null;" in plan
