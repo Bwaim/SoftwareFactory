@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from . import api, fsio, repo, runtime, server_settings, update, workspaces
+from . import api, fsio, repo, runtime, server_settings, ui_prefs, update, workspaces
 from .errors import ExistsError, FactoryError
 
 IDLE_SECONDS = int(os.environ.get("FACTORY_SERVER_IDLE_SECONDS", "1800"))
@@ -322,7 +322,7 @@ def make_handler(server):
             url = urlparse(self.path)
             if method == "GET" and url.path in PAGES:
                 server.last = time.time()
-                return self.reply(200, (WEB_DIR / PAGES[url.path]).read_bytes(), "text/html; charset=utf-8")
+                return self.reply(200, ui_prefs.inject((WEB_DIR / PAGES[url.path]).read_bytes()), "text/html; charset=utf-8")
             if method == "GET" and url.path in STATIC:
                 path, content_type = STATIC[url.path]
                 return self.reply(200, (WEB_DIR / path).read_bytes(), content_type)

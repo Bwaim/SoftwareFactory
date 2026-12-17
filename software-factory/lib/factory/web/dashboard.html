@@ -5,6 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CAPTN Factory</title>
 <script>
+/* Display choices live in a file on the server, which puts them in window.FACTORY_PREFS: localStorage alone is
+   forgotten when the server starts on a new port. They are copied into localStorage here, before anything reads it,
+   and prefSet / prefRemove write them back to the server. */
+(function loadPrefs() {
+  var saved = window.FACTORY_PREFS;
+  if (!saved) return;
+  try {
+    for (var i = localStorage.length - 1; i >= 0; i--) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf("factory") === 0 && !Object.prototype.hasOwnProperty.call(saved, k)) localStorage.removeItem(k);
+    }
+    Object.keys(saved).forEach(function (k) { localStorage.setItem(k, saved[k]); });
+  } catch (e) {}
+})();
+var prefQueue = {}, prefTimer = null;
+function prefSet(key, value) { try { localStorage.setItem(key, value); } catch (e) {} queuePref(key, String(value)); }
+function prefRemove(key) { try { localStorage.removeItem(key); } catch (e) {} queuePref(key, null); }
+function queuePref(key, value) { prefQueue[key] = value; clearTimeout(prefTimer); prefTimer = setTimeout(flushPrefs, 300); }
+function flushPrefs() {
+  clearTimeout(prefTimer); prefTimer = null;
+  if (!Object.keys(prefQueue).length) return;
+  var body = JSON.stringify({ set: prefQueue });
+  prefQueue = {};
+  fetch("/api/ui-prefs/save", { method: "POST", keepalive: true, body: body,
+    headers: { "X-Factory-Token": new URLSearchParams(location.search).get("token") || "", "Content-Type": "application/json" } }).catch(function () {});
+}
+addEventListener("pagehide", flushPrefs);
+</script>
+<script>
 function applyStoredTheme() {
   var d = document.documentElement, t = null, p = null;
   try { t = localStorage.getItem("factory.theme"); p = localStorage.getItem("factory.palette"); } catch (e) {}
@@ -573,7 +602,7 @@ function loadHidden(id) {
 }
 function saveHidden() {
   if (!state.ws) return;
-  try { localStorage.setItem(HIDDEN_PREFIX + state.ws, JSON.stringify(state.hidden)); } catch (e) {}
+  try { prefSet(HIDDEN_PREFIX + state.ws, JSON.stringify(state.hidden)); } catch (e) {}
 }
 function storedWorkspace() {
   try { return localStorage.getItem(WORKSPACE_KEY); } catch (e) { return null; }
@@ -588,7 +617,7 @@ function setWorkspace(id) {
   const switched = id !== state.ws;
   if (switched) state.detail = null;
   Object.assign(state, { generation: state.generation + 1, ws: id, hidden: loadHidden(id), pausing: new Set(), checking: new Set(), deliveryErrors: new Map(), removed: new Set(), renaming: null, info: emptyInfo(), tasks: [], backlog: [] });
-  if (id) { try { localStorage.setItem(WORKSPACE_KEY, id); } catch (e) {} }
+  if (id) { try { prefSet(WORKSPACE_KEY, id); } catch (e) {} }
   const url = new URL(location.href);
   if (id) url.searchParams.set("ws", id); else url.searchParams.delete("ws");
   if (switched) url.hash = "";
@@ -1594,12 +1623,12 @@ const PALETTES = [["nextorian", "Nextorian"], ["greyscale", "Greyscale"], ["mono
 function currentPalette() { return document.documentElement.dataset.palette || "nextorian"; }
 function setTheme(light) {
   if (light) document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
-  try { localStorage.setItem(THEME_KEY, light ? "light" : "dark"); } catch (e) {}
+  try { prefSet(THEME_KEY, light ? "light" : "dark"); } catch (e) {}
   refreshThemeViews();
 }
 function setPalette(name) {
   if (name === "nextorian") delete document.documentElement.dataset.palette; else document.documentElement.dataset.palette = name;
-  try { localStorage.setItem(PALETTE_KEY, name); } catch (e) {}
+  try { prefSet(PALETTE_KEY, name); } catch (e) {}
   refreshThemeViews();
 }
 /** The swatches show the mode in use, and an open live terminal takes the new colors at once. */
@@ -1629,7 +1658,7 @@ function workspaceLayoutPicker() {
 }
 /** Applies at once: the picker closes, the rows move to the chosen host, and a keyboard user keeps focus on the chosen option. */
 function setWorkspaceLayout(layout) {
-  try { localStorage.setItem(WORKSPACE_LAYOUT_KEY, layout); } catch (e) {}
+  try { prefSet(WORKSPACE_LAYOUT_KEY, layout); } catch (e) {}
   const refocus = document.activeElement && document.activeElement.name === "ws-layout";
   state.renaming = null;
   closePicker();
@@ -1677,7 +1706,7 @@ function detailHashId() { return location.hash.startsWith(DETAIL_HASH) ? decodeU
 function loadFlag(key, fallback) {
   try { const v = localStorage.getItem(key); return v === null ? fallback : v === "1"; } catch (e) { return fallback; }
 }
-function saveFlag(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch (e) {} }
+function saveFlag(key, on) { try { prefSet(key, on ? "1" : "0"); } catch (e) {} }
 function storedSelection() {
   try { return state.ws ? localStorage.getItem(SELECTED_PREFIX + state.ws) : null; } catch (e) { return null; }
 }
@@ -1703,7 +1732,7 @@ function ensureSelection() {
 function selectTask(id) {
   if (!state.detail || state.detail.id !== id) {
     state.detail = { id, data: null, key: null };
-    try { localStorage.setItem(SELECTED_PREFIX + state.ws, id); } catch (e) {}
+    try { prefSet(SELECTED_PREFIX + state.ws, id); } catch (e) {}
     history.replaceState(null, "", location.pathname + location.search + DETAIL_HASH + encodeURIComponent(id));
     loadDetail();
   }
@@ -2176,7 +2205,7 @@ function clampWidth(pane, w) { return Math.round(Math.max(pane.min, Math.min(pan
 function setPaneWidth(pane, w, save) {
   const width = clampWidth(pane, w);
   pane.host().style.setProperty(pane.prop, `${width}px`);
-  if (save) { try { localStorage.setItem(pane.key, String(width)); } catch (e) {} }
+  if (save) { try { prefSet(pane.key, String(width)); } catch (e) {} }
   return width;
 }
 function restorePaneWidths() {
@@ -2216,7 +2245,7 @@ for (const [id, pane] of Object.entries(PANES)) {
   });
   handle.addEventListener("dblclick", () => {
     pane.host().style.removeProperty(pane.prop);
-    try { localStorage.removeItem(pane.key); } catch (e) {}
+    try { prefRemove(pane.key); } catch (e) {}
   });
 }
 byId("details-tab").addEventListener("click", () => setPanelOpen("details", !state.panel.details));
