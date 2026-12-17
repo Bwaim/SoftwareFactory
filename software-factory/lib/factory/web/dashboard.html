@@ -1617,6 +1617,7 @@ updateFullscreenButton();
 const THEME_KEY = "factory.theme";
 /** On by default: selecting a task opens its terminal next to its details, as before this setting existed. */
 const TERM_ON_SELECT_KEY = "factory.terminalOnSelect";
+const DETAILS_ON_SELECT_KEY = "factory.detailsOnSelect";
 function isLight() { return document.documentElement.dataset.theme === "light"; }
 const PALETTE_KEY = "factory.palette";
 const PALETTES = [["nextorian", "Nextorian"], ["greyscale", "Greyscale"], ["monochrome", "Monochrome"], ["retropunk", "Retropunk"], ["wachovsky", "Wachovsky"]];
@@ -1674,11 +1675,11 @@ function switchRow(id, label, hint, checked, onChange) {
 function settingsView() {
   return el("div", { class: "settings" },
     el("h2", { class: "page-title" }, "Settings"),
-    el("p", { class: "muted" }, "Saved in this browser, for every workspace."),
+    el("p", { class: "muted" }, "Saved for every workspace, and kept when the dashboard restarts."),
     themePicker(),
     workspaceLayoutPicker(),
     switchRow("set-dark", "Dark mode", "Use the dark version of the theme. The pipeline editor follows these choices.", !isLight(), (on) => setTheme(!on)),
-    switchRow("set-term", "Open the terminal with the details", "When you select a task, open its live terminal next to its details.",
+    switchRow("set-term", "Open the terminal with the details", "When you select a task, open its live terminal next to its details. Opening or closing the terminal of a task changes this too.",
       loadFlag(TERM_ON_SELECT_KEY, true), (on) => saveFlag(TERM_ON_SELECT_KEY, on)));
 }
 
@@ -1736,12 +1737,12 @@ function selectTask(id) {
     history.replaceState(null, "", location.pathname + location.search + DETAIL_HASH + encodeURIComponent(id));
     loadDetail();
   }
-  state.panel.details = true;
-  saveFlag(DETAILS_KEY, true);
-  if (loadFlag(TERM_ON_SELECT_KEY, true)) {
-    state.term.open = true;
-    saveFlag(TERM_KEY, true);
-  }
+  // The right columns open as the user last left them for a task, in every workspace; with none, the details.
+  const panels = selectPanels();
+  state.panel.details = panels.details;
+  saveFlag(DETAILS_KEY, panels.details);
+  state.term.open = panels.term;
+  saveFlag(TERM_KEY, panels.term);
   render();
   revealTaskColumn(id);
 }
@@ -1768,9 +1769,21 @@ function revealTaskColumn(id) {
   else if (box.right > view.right) shift = Math.min(box.right - view.right + REVEAL_MARGIN, box.left - view.left - REVEAL_MARGIN);
   if (shift) board.scrollLeft += shift;
 }
+function selectPanels() {
+  const details = loadFlag(DETAILS_ON_SELECT_KEY, true), term = loadFlag(TERM_ON_SELECT_KEY, true);
+  return { details: details || !term, term };
+}
+/** Opening or closing a column with its tab is remembered for the next task selected. Closing the last one is not:
+    the next task opens with the columns that were open before. */
+function rememberPanels() {
+  if (!state.detail || !(state.panel.details || state.term.open)) return;
+  saveFlag(DETAILS_ON_SELECT_KEY, state.panel.details);
+  saveFlag(TERM_ON_SELECT_KEY, state.term.open);
+}
 function setPanelOpen(which, open) {
   if (which === "details") { state.panel.details = open; saveFlag(DETAILS_KEY, open); }
   else { state.term.open = open; saveFlag(TERM_KEY, open); }
+  rememberPanels();
   render();
 }
 /** The workspace column sits on the left, so its tab is on its right edge and the arrows point the other way. */
