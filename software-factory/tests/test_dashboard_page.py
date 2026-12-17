@@ -535,3 +535,27 @@ def test_selected_tasks_open_the_columns_last_left_open():
     # Clicking the selected task closes both columns without changing what the next task opens.
     assert "rememberPanels" not in PAGE[PAGE.index("function toggleTask("):PAGE.index("function revealTaskColumn(")]
     assert "return { details: details || !term, term };" in PAGE
+
+
+def test_pipelines_tab_sits_between_backlog_and_settings():
+    header = header_html()
+    assert header.index('id="tab-backlog"') < header.index('id="tab-pipelines">Pipelines</button>') < header.index('id="tab-settings"')
+    assert 'for (const view of ["tasks", "backlog", "pipelines", "settings"]) {' in PAGE
+    assert 'if (state.view === "pipelines") return pipelinesView();' in PAGE
+    # Opening the tab, or switching workspace, reloads the list.
+    assert 'byId("tab-pipelines").addEventListener("click", () => { state.pipelines = null; setView("pipelines"); });' in PAGE
+    assert "state.pipelines = null; state.pipelineStatus = new Map();" in func_src("setWorkspace")
+
+
+def test_each_pipeline_row_exports_its_bundle():
+    view = func_src("pipelinesView")
+    assert "`Pipelines of ${ws.name}`" in view and "for (const pl of state.pipelines) list.append(pipelineRow(pl));" in view
+    assert 'const rows = await api("/api/pipelines");' in func_src("loadPipelines")
+    row = func_src("pipelineRow")
+    assert 'button("Export", () => exportPipeline(pl.id), { disabled: builtin, hint: BUILTIN_EXPORT })' in row
+    assert 'const builtin = pl.level === "builtin";' in row
+    exp = func_src("exportPipeline")
+    assert 'await api("/api/share/export", { kind: "pipeline", id });' in exp
+    assert "status = { text: await saveBundle(text, result.filename), warnings: result.warnings };" in exp
+    save = func_src("saveBundle")
+    assert 'app.postMessage({ type: "save-file", filename, text })' in save and "download: filename" in save

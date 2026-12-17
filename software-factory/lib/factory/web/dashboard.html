@@ -157,6 +157,11 @@ button.launch::before { content: "+"; font-size: 1.4em; font-weight: 600; line-h
 .card .row a { text-decoration: none; font-weight: 700; }
 .card .title { font-weight: 600; font-size: 14px; line-height: 1.35; }
 .page-title { margin: 0 0 12px; font-size: 20px; font-weight: 800; }
+.pipeline-list { display: flex; flex-direction: column; gap: 8px; max-width: 960px; }
+.pipeline-row { flex-direction: row; align-items: center; gap: 16px; }
+.pipeline-row .pipeline-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.pipeline-row .pipeline-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pipeline-row .pill.level { background: var(--raised); color: var(--soft); }
 .settings { max-width: 640px; }
 .settings > .muted { margin: 0 0 8px; }
 .theme-picker { border: 0; margin: 0; padding: 16px 0; border-bottom: 1px solid var(--panel-line); min-width: 0; }
@@ -398,6 +403,7 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
   <nav aria-label="Views">
     <button class="tab" id="tab-tasks">Tasks</button>
     <button class="tab" id="tab-backlog">Backlog</button>
+    <button class="tab" id="tab-pipelines">Pipelines</button>
     <button class="tab" id="tab-settings">Settings</button>
   </nav>
   <span class="grow"></span>
@@ -606,7 +612,7 @@ function setWorkspace(id) {
   if (id) { try { prefSet(WORKSPACE_KEY, id); } catch (e) {} }
   const url = new URL(location.href);
   if (id) url.searchParams.set("ws", id); else url.searchParams.delete("ws");
-  if (switched) url.hash = "";
+  if (switched) { url.hash = ""; state.pipelines = null; state.pipelineStatus = new Map(); }
   history.replaceState(null, "", url);
   closeModal();
   state.lastKey = null;
@@ -761,7 +767,7 @@ function render() {
   banner.hidden = !adapterDown();
   banner.textContent = adapterDown() ? state.info.adapter.message : "";
   renderMigration();
-  for (const view of ["tasks", "backlog", "settings"]) {
+  for (const view of ["tasks", "backlog", "pipelines", "settings"]) {
     const tab = byId("tab-" + view);
     tab.classList.toggle("on", state.view === view);
     if (state.view === view) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current");
@@ -786,6 +792,7 @@ function mainView() {
   if (!ws) return el("div", {}, el("p", { class: "muted" }, workspaceLayout() === "column" ? "No workspace. Click + to add a factory." : "No workspace. Open the workspace menu at the top left to add a factory."));
   if (ws.error) return el("div", {}, el("p", { class: "ws-error" }, ws.error));
   if (state.view === "settings") return settingsView();
+  if (state.view === "pipelines") return pipelinesView();
   return state.view === "tasks" ? tasksView() : backlogView();
 }
 function closeOnClick(menu) {
@@ -1515,6 +1522,70 @@ async function openClean() {
     el("div", { class: "footer" }, closeButton(), button("Check selected", checkSelected), deleteButton));
 }
 
+const LEVEL_LABELS = { builtin: "Built-in", generic: "Library", local: "This workspace" };
+const BUILTIN_EXPORT = "Built-in pipelines cannot be exported: everyone already has them.";
+/** The pipelines this workspace can run, one row each, with an Export button that saves the same bundle as the pipeline editor. */
+function pipelinesView() {
+  const root = el("div");
+  const ws = currentWorkspace();
+  if (ws) root.append(el("h2", { class: "page-title" }, `Pipelines of ${ws.name}`));
+  if (!state.pipelines) {
+    loadPipelines();
+    root.append(el("p", { class: "muted" }, "Loading the pipelines…"));
+    return root;
+  }
+  if (!state.pipelines.length) { root.append(el("p", { class: "muted" }, "This workspace has no pipeline.")); return root; }
+  const list = el("div", { class: "pipeline-list", role: "list" });
+  for (const pl of state.pipelines) list.append(pipelineRow(pl));
+  root.append(list);
+  return root;
+}
+async function loadPipelines() {
+  if (state.pipelinesLoading) return;
+  state.pipelinesLoading = true;
+  const ws = state.ws;
+  try {
+    const rows = await api("/api/pipelines");
+    if (ws === state.ws) { state.pipelines = rows; if (state.view === "pipelines") render(); }
+  } catch (e) {} finally { state.pipelinesLoading = false; }
+}
+function pipelineRow(pl) {
+  const status = (state.pipelineStatus || new Map()).get(pl.id);
+  const text = el("div", { class: "pipeline-text" },
+    el("div", { class: "pipeline-name" }, el("strong", {}, pl.id), el("span", { class: "pill level" }, LEVEL_LABELS[pl.level] || pl.level)));
+  if (pl.description) text.append(el("div", { class: "muted" }, pl.description));
+  if (status) text.append(el("div", { class: status.error ? "warning" : "muted", role: "status" }, status.text));
+  for (const w of (status && status.warnings) || []) text.append(el("div", { class: "warning" }, "Warning: " + w));
+  const builtin = pl.level === "builtin";
+  return el("div", { class: "card pipeline-row", role: "listitem" }, text,
+    button("Export", () => exportPipeline(pl.id), { disabled: builtin, hint: BUILTIN_EXPORT }));
+}
+async function exportPipeline(id) {
+  if (!state.pipelineStatus) state.pipelineStatus = new Map();
+  let status;
+  try {
+    const result = await api("/api/share/export", { kind: "pipeline", id });
+    const text = JSON.stringify(result.bundle, null, 2) + "\n";
+    status = { text: await saveBundle(text, result.filename), warnings: result.warnings };
+  } catch (e) { status = { text: "Error: " + e.message, error: true }; }
+  state.pipelineStatus.set(id, status);
+  if (state.view === "pipelines") render();
+}
+/** In the dashboard app a save panel asks where; in a browser the file downloads. */
+async function saveBundle(text, filename) {
+  const app = window.webkit?.messageHandlers?.captn;
+  if (app) {
+    const path = await app.postMessage({ type: "save-file", filename, text });
+    return path ? "Saved to " + path + "." : "Export cancelled.";
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const link = el("a", { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return "Downloading " + filename + ".";
+}
 function backlogView() {
   const root = el("div");
   const ws = currentWorkspace();
@@ -2242,6 +2313,7 @@ byId("term-reconnect").addEventListener("click", () => { stopLive(); renderTermi
 function setView(view) { state.view = view; render(); }
 byId("tab-tasks").addEventListener("click", () => setView("tasks"));
 byId("tab-backlog").addEventListener("click", () => setView("backlog"));
+byId("tab-pipelines").addEventListener("click", () => { state.pipelines = null; setView("pipelines"); });
 byId("tab-settings").addEventListener("click", () => setView("settings"));
 refresh(true);
 setInterval(refresh, REFRESH_MS);
