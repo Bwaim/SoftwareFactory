@@ -264,6 +264,12 @@ def server_settings_save(server, query, body):
     return result
 
 
+@route("POST", "/api/ui-prefs/save", scope="global")
+def ui_prefs_save(server, query, body):
+    from . import ui_prefs
+    return ui_prefs.save(body.get("set"))
+
+
 def registry(server):
     from .registry import Registry
     return Registry.load(server.ctx)
