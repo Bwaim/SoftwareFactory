@@ -1,5 +1,6 @@
 :root { --font: "Nextory Sans", Figtree, Roboto, Arial, sans-serif; }
 
+/* The logo (--bot-*) takes each palette's colours: hat and ears, body, badge, band, eyes. */
 /* The status colours (active, approval, attn) are the same in every palette: one set for dark modes, one for light modes. */
 
 /* Nextorian, dark */
@@ -14,6 +15,7 @@
   --wait-bg: #352448; --wait-fg: #D6BCEB; --wait-dot: #B98BDB;
   --neutral-fg: #D8D0CC; --paused-dot: #A99E9A; --tab-on: #C9A2E6;
   --shadow: rgba(0, 0, 0, 0.5); --bot-band: #FFFFFF; --bot-eye: #1A1110;
+  --bot-hat: #C4005E; --bot-body: #673888; --bot-badge: #FECD40;
   --accent-fg: #FFFFFF; --check-fg: #FFFFFF; --banner-fg: #1A1110;
   --pill-active-bg: #16331D; --pill-active-fg: #6EE58A; --pill-approval-bg: #3A2E0E; --pill-approval-fg: #FFD15C;
   --pill-attn-bg: #3D1614; --pill-attn-fg: #FF8F87; --pill-wait-bg: #352448; --pill-wait-fg: #D6BCEB;
@@ -32,6 +34,7 @@
   --wait-bg: #EFE6F7; --wait-fg: #5B2D80; --wait-dot: #8A55B5;
   --neutral-fg: #4A3F3B; --paused-dot: #7E7470; --tab-on: #673888;
   --shadow: rgba(26, 17, 16, 0.15); --bot-band: #1A1110; --bot-eye: #FFFFFF;
+  --bot-hat: #C4005E; --bot-body: #673888; --bot-badge: #FECD40;
   --accent-fg: #FFFFFF; --check-fg: #FFFFFF; --banner-fg: #1A1110;
   --pill-active-bg: #DFF3E4; --pill-active-fg: #16602A; --pill-approval-bg: #FAF0D2; --pill-approval-fg: #6B4E00;
   --pill-attn-bg: #FBE0DE; --pill-attn-fg: #9A1610; --pill-wait-bg: #EFE6F7; --pill-wait-fg: #5B2D80;
@@ -50,6 +53,7 @@
   --wait-bg: #2C2638; --wait-fg: #C9BBE3; --wait-dot: #9A82C8;
   --neutral-fg: #CDD2D7; --paused-dot: #8A9199; --tab-on: #B8C0C8;
   --shadow: rgba(0, 0, 0, 0.5); --bot-band: #ECEEF0; --bot-eye: #16181B;
+  --bot-hat: #8A939D; --bot-body: #4A525B; --bot-badge: #D9B44A;
   --accent-fg: #0E1012; --check-fg: #0E1012; --banner-fg: #0E1012;
   --pill-active-bg: #16331D; --pill-active-fg: #6EE58A; --pill-approval-bg: #3A2E0E; --pill-approval-fg: #FFD15C;
   --pill-attn-bg: #3D1614; --pill-attn-fg: #FF8F87; --pill-wait-bg: #30353B; --pill-wait-fg: #ECEEF0;
@@ -68,6 +72,7 @@
   --wait-bg: #EEE9F6; --wait-fg: #59428A; --wait-dot: #7A5DAE;
   --neutral-fg: #3E444B; --paused-dot: #70767D; --tab-on: #4A525B;
   --shadow: rgba(22, 24, 27, 0.15); --bot-band: #16181B; --bot-eye: #FFFFFF;
+  --bot-hat: #4A525B; --bot-body: #8A939D; --bot-badge: #E6BE3C;
   --accent-fg: #FFFFFF; --check-fg: #FFFFFF; --banner-fg: #16181B;
   --pill-active-bg: #DFF3E4; --pill-active-fg: #16602A; --pill-approval-bg: #FAF0D2; --pill-approval-fg: #6B4E00;
   --pill-attn-bg: #FBE0DE; --pill-attn-fg: #9A1610; --pill-wait-bg: #E6E9EC; --pill-wait-fg: #16181B;
@@ -86,6 +91,7 @@
   --wait-bg: #231D30; --wait-fg: #C9BBE3; --wait-dot: #9A82C8;
   --neutral-fg: #D0D0D0; --paused-dot: #8C8C8C; --tab-on: #FFFFFF;
   --shadow: rgba(0, 0, 0, 0.5); --bot-band: #FFFFFF; --bot-eye: #000000;
+  --bot-hat: #D9D9D9; --bot-body: #8C8C8C; --bot-badge: #000000;
   --accent-fg: #000000; --check-fg: #000000; --banner-fg: #000000;
   --pill-active-bg: #16331D; --pill-active-fg: #6EE58A; --pill-approval-bg: #3A2E0E; --pill-approval-fg: #FFD15C;
   --pill-attn-bg: #3D1614; --pill-attn-fg: #FF8F87; --pill-wait-bg: #000000; --pill-wait-fg: #FFFFFF;
@@ -104,6 +110,7 @@
   --wait-bg: #EEE9F6; --wait-fg: #59428A; --wait-dot: #7A5DAE;
   --neutral-fg: #333333; --paused-dot: #767676; --tab-on: #000000;
   --shadow: rgba(0, 0, 0, 0.15); --bot-band: #000000; --bot-eye: #FFFFFF;
+  --bot-hat: #262626; --bot-body: #737373; --bot-badge: #FFFFFF;
   --accent-fg: #FFFFFF; --check-fg: #FFFFFF; --banner-fg: #000000;
   --pill-active-bg: #DFF3E4; --pill-active-fg: #16602A; --pill-approval-bg: #FAF0D2; --pill-approval-fg: #6B4E00;
   --pill-attn-bg: #FBE0DE; --pill-attn-fg: #9A1610; --pill-wait-bg: #FFFFFF; --pill-wait-fg: #000000;
@@ -122,6 +129,7 @@
   --wait-bg: #2D2433; --wait-fg: #C9B8D8; --wait-dot: #9580AC;
   --neutral-fg: #DCC6AD; --paused-dot: #9C846E; --tab-on: #E8A36A;
   --shadow: rgba(0, 0, 0, 0.5); --bot-band: #F4E4CE; --bot-eye: #160E0A;
+  --bot-hat: #C8743F; --bot-body: #6B4A35; --bot-badge: #E0B04F;
   --accent-fg: #160E0A; --check-fg: #0D0806; --banner-fg: #160E0A;
   --pill-active-bg: #16331D; --pill-active-fg: #6EE58A; --pill-approval-bg: #3A2E0E; --pill-approval-fg: #FFD15C;
   --pill-attn-bg: #3D1614; --pill-attn-fg: #FF8F87; --pill-wait-bg: #2D2433; --pill-wait-fg: #C9B8D8;
@@ -140,6 +148,7 @@
   --wait-bg: #EAE5F0; --wait-fg: #54476E; --wait-dot: #6E5E8C;
   --neutral-fg: #4A3C2C; --paused-dot: #7C6857; --tab-on: #8A4018;
   --shadow: rgba(43, 33, 22, 0.15); --bot-band: #2A1A10; --bot-eye: #F6ECDD;
+  --bot-hat: #A44E1E; --bot-body: #6B4A35; --bot-badge: #E3B456;
   --accent-fg: #FFF6EA; --check-fg: #FFF6EA; --banner-fg: #2A1A10;
   --pill-active-bg: #DFF3E4; --pill-active-fg: #16602A; --pill-approval-bg: #FAF0D2; --pill-approval-fg: #6B4E00;
   --pill-attn-bg: #FBE0DE; --pill-attn-fg: #9A1610; --pill-wait-bg: #EAE5F0; --pill-wait-fg: #54476E;
@@ -158,6 +167,7 @@
   --wait-bg: #1E2A44; --wait-fg: #B4C8F5; --wait-dot: #86A8F0;
   --neutral-fg: #C4DDD4; --paused-dot: #6F8F85; --tab-on: #7DD9AE;
   --shadow: rgba(0, 0, 0, 0.5); --bot-band: #E3F4EE; --bot-eye: #0B1714;
+  --bot-hat: #2FB58A; --bot-body: #1F6F8B; --bot-badge: #E6C65A;
   --accent-fg: #06100D; --check-fg: #06100D; --banner-fg: #06100D;
   --pill-active-bg: #16331D; --pill-active-fg: #6EE58A; --pill-approval-bg: #3A2E0E; --pill-approval-fg: #FFD15C;
   --pill-attn-bg: #3D1614; --pill-attn-fg: #FF8F87; --pill-wait-bg: #1E2A44; --pill-wait-fg: #B4C8F5;
@@ -176,6 +186,7 @@
   --wait-bg: #E4ECF8; --wait-fg: #2E4F8C; --wait-dot: #3E6CC0;
   --neutral-fg: #2E4A41; --paused-dot: #637C74; --tab-on: #136E52;
   --shadow: rgba(13, 43, 34, 0.15); --bot-band: #0D2B22; --bot-eye: #FFFFFF;
+  --bot-hat: #177A5C; --bot-body: #3E6CC0; --bot-badge: #E6C65A;
   --accent-fg: #FFFFFF; --check-fg: #FFFFFF; --banner-fg: #0D2B22;
   --pill-active-bg: #DFF3E4; --pill-active-fg: #16602A; --pill-approval-bg: #FAF0D2; --pill-approval-fg: #6B4E00;
   --pill-attn-bg: #FBE0DE; --pill-attn-fg: #9A1610; --pill-wait-bg: #E4ECF8; --pill-wait-fg: #2E4F8C;
