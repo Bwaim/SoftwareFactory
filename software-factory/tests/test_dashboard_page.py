@@ -54,9 +54,10 @@ def test_settings_tab_holds_theme_and_terminal_switches():
     assert "theme-toggle" not in PAGE and 'switchRow("set-dark", "Dark mode"' in PAGE
     assert 'switchRow("set-term", "Open the terminal with the details"' in PAGE
     assert 'role: "switch"' in PAGE
-    # Selecting a task opens the terminal only when the setting is on, which is the default.
+    # Selecting a task opens the columns last left open: the terminal only when the setting is on, which is the default.
     select = PAGE[PAGE.index("function selectTask("):PAGE.index("function toggleTask(")]
-    assert "if (loadFlag(TERM_ON_SELECT_KEY, true)) {" in select
+    assert "const panels = selectPanels();" in select
+    assert "loadFlag(TERM_ON_SELECT_KEY, true)" in PAGE[PAGE.index("function selectPanels("):PAGE.index("function rememberPanels(")]
     assert 'const PALETTE_KEY = "factory.palette";' in PAGE
     assert '["nextorian", "Nextorian"], ["greyscale", "Greyscale"], ["monochrome", "Monochrome"], ["retropunk", "Retropunk"], ["wachovsky", "Wachovsky"]' in PAGE
     settings = PAGE[PAGE.index("function settingsView()"):PAGE.index("const EVENT_LABELS")]
@@ -68,7 +69,7 @@ def test_settings_tab_holds_theme_and_terminal_switches():
     # Keyboard focus on the checked option must not hide under its outline: a separate ring outside it.
     assert ".palette-option:has(input:focus-visible) { box-shadow: 0 0 0 5px var(--bg), 0 0 0 7px var(--fg); }" in PAGE
     assert ".palette-option:has(input:checked) { outline: 2px solid var(--brand-pink); outline-offset: 1px; }" in PAGE
-    assert "state.term.open = true;" in select and "state.panel.details = state.term.open = true;" not in select
+    assert "state.term.open = panels.term;" in select and "state.panel.details = state.term.open = true;" not in select
 
 
 def test_selected_card_stands_out():
@@ -409,7 +410,7 @@ def test_workspace_layout_setting_is_stored_with_button_by_default():
     fn = func_src("workspaceLayout")
     assert 'try { return localStorage.getItem(WORKSPACE_LAYOUT_KEY) === "column" ? "column" : "button"; } catch (e) { return "button"; }' in fn
     save = func_src("setWorkspaceLayout")
-    assert "try { localStorage.setItem(WORKSPACE_LAYOUT_KEY, layout); } catch (e) {}" in save
+    assert "try { prefSet(WORKSPACE_LAYOUT_KEY, layout); } catch (e) {}" in save
     for text in ("closePicker();", "renderWorkspacePanel();", "render();", "renderWorkspacePicker(true);"):
         assert text in save
 
@@ -526,3 +527,13 @@ def test_current_step_takes_the_task_status_colour():
     # Without a status tone, the current step uses the palette's highlight and a neutral "now", never the status red.
     assert "box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand-pink) 25%, transparent); }" in PAGE
     assert "color: var(--neutral-fg); background: var(--raised);" in PAGE[PAGE.index(".steps .now {"):PAGE.index(".steps .now {") + 200]
+
+
+def test_selected_tasks_open_the_columns_last_left_open():
+    remember = PAGE[PAGE.index("function rememberPanels("):PAGE.index("function setPanelOpen(")]
+    assert "if (!state.detail || !(state.panel.details || state.term.open)) return;" in remember
+    assert "saveFlag(DETAILS_ON_SELECT_KEY, state.panel.details);" in remember and "saveFlag(TERM_ON_SELECT_KEY, state.term.open);" in remember
+    assert "rememberPanels();" in PAGE[PAGE.index("function setPanelOpen("):PAGE.index("function renderWorkspacePanel(")]
+    # Clicking the selected task closes both columns without changing what the next task opens.
+    assert "rememberPanels" not in PAGE[PAGE.index("function toggleTask("):PAGE.index("function revealTaskColumn(")]
+    assert "return { details: details || !term, term };" in PAGE
