@@ -586,9 +586,18 @@ def test_new_name_must_be_a_valid_id_on_a_pipeline_bundle(inited):
     write_pipeline(inited.fdir, {"id": "p", "steps": ["s"]})
     ctx = ctx_of(inited)
     text = json.dumps(share.export(ctx, "pipeline", "p")["bundle"])
-    with pytest.raises(FactoryError, match="is not a valid pipeline id"):
+    with pytest.raises(FactoryError, match="is not a valid id"):
         share.import_bundle(ctx, text, dry_run=True, new_id="Bad Name")
-    step_text = json.dumps(share.export(ctx, "step", "s")["bundle"])
-    with pytest.raises(FactoryError, match="Only a pipeline bundle"):
-        share.import_bundle(ctx, step_text, dry_run=True, new_id="x")
-    assert share.import_bundle(ctx, step_text, dry_run=True)["name_taken"] is None
+
+
+def test_import_a_step_under_a_new_name_when_the_name_is_taken(inited):
+    import json
+    s = write_step(inited.fdir, "s", {"type": "command", "description": "Mine"}, "true\n")
+    ctx = ctx_of(inited)
+    text = json.dumps(share.export(ctx, "step", "s")["bundle"])
+    assert share.import_bundle(ctx, text, dry_run=True)["name_taken"] == "local"
+    plan = share.import_bundle(ctx, text, dry_run=True, new_id="s-copy")
+    assert plan["name_taken"] is None and plan["files"][0]["path"] == "steps/s-copy.md"
+    share.import_bundle(ctx, text, new_id="s-copy")
+    copy = (s.parent / "s-copy.md").read_text()
+    assert "id: s-copy" in copy and "Mine" in copy and "id: s\n" in s.read_text()

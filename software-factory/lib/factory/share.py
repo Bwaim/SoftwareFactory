@@ -417,27 +417,29 @@ def import_warnings(ctx, parsed, target, reg):
     return warnings
 
 
+MAIN_PATHS = {"pipeline": "pipelines/{}.yaml", "step": "steps/{}.md"}
+
+
 def renamed(text, new_id):
-    """The bundle text with its pipeline under `new_id`: the bundle id, the pipeline file name and its `id:` line."""
+    """The bundle text with its pipeline or step under `new_id`: the bundle id, the main file's name and its `id:` line."""
     if not is_valid_id(new_id):
-        raise FactoryError(f"`{new_id}` is not a valid pipeline id: lower case letters, digits, `-` and `_`, starting with a letter.")
+        raise FactoryError(f"`{new_id}` is not a valid id: lower case letters, digits, `-` and `_`, starting with a letter.")
     data = json.loads(unfence(text.lstrip("\ufeff").strip())) if isinstance(text, str) else None
-    if not isinstance(data, dict) or data.get("kind") != "pipeline" or not isinstance(data.get("files"), list) or not data["files"]:
-        raise FactoryError("Only a pipeline bundle can be imported under a new name.")
-    old_id, first = data.get("id"), data["files"][0]
-    if not isinstance(first, dict) or first.get("path") != f"pipelines/{old_id}.yaml" or not isinstance(first.get("text"), str):
-        raise FactoryError("The bundle's first file must be its pipeline.")
+    if not isinstance(data, dict) or data.get("kind") not in MAIN_PATHS or not isinstance(data.get("files"), list) or not data["files"]:
+        raise FactoryError("Only a pipeline or step bundle can be imported under a new name.")
+    kind, old_id, first = data["kind"], data.get("id"), data["files"][0]
+    if not isinstance(first, dict) or first.get("path") != MAIN_PATHS[kind].format(old_id) or not isinstance(first.get("text"), str):
+        raise FactoryError(f"The bundle's first file must be its {kind}.")
     data["id"] = new_id
-    first["path"] = f"pipelines/{new_id}.yaml"
+    first["path"] = MAIN_PATHS[kind].format(new_id)
     first["text"] = re.sub(rf"^id:[ \t]*['\"]?{re.escape(old_id)}['\"]?[ \t]*$", f"id: {new_id}", first["text"], count=1, flags=re.M)
     return json.dumps(data)
 
 
 def name_taken(ctx, parsed):
-    """Where a pipeline with the bundle's id already exists for this workspace, or None."""
-    if parsed.kind != "pipeline":
-        return None
-    existing = Registry.load(ctx).pipelines.get(parsed.id)
+    """Where a pipeline or step with the bundle's id already exists for this workspace, or None."""
+    reg = Registry.load(ctx)
+    existing = (reg.pipelines if parsed.kind == "pipeline" else reg.steps).get(parsed.id)
     return LEVEL_NAMES.get(existing.level, existing.level) if existing else None
 
 

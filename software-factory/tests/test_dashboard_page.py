@@ -542,33 +542,37 @@ def test_pipelines_tab_sits_between_backlog_and_settings():
     assert header.index('id="tab-backlog"') < header.index('id="tab-pipelines">Pipelines</button>') < header.index('id="tab-settings"')
     assert 'for (const view of ["tasks", "backlog", "pipelines", "settings"]) {' in PAGE
     assert 'if (state.view === "pipelines") return pipelinesView();' in PAGE
-    # Opening the tab, or switching workspace, reloads the list.
-    assert 'byId("tab-pipelines").addEventListener("click", () => { state.pipelines = null; setView("pipelines"); });' in PAGE
-    assert "state.pipelines = null; state.pipelineStatus = new Map();" in func_src("setWorkspace")
+    # Opening the tab reloads both lists; switching workspace drops them.
+    assert 'byId("tab-pipelines").addEventListener("click", () => { if (state.share) { state.share.pipelines = state.share.steps = null; } setView("pipelines"); });' in PAGE
+    assert 'if (switched) { url.hash = ""; state.share = null; }' in func_src("setWorkspace")
 
 
-def test_each_pipeline_row_exports_its_bundle():
-    view = func_src("pipelinesView")
-    assert "`Pipelines of ${ws.name}`" in view and "for (const pl of state.pipelines) list.append(pipelineRow(pl));" in view
-    assert 'const rows = await api("/api/pipelines");' in func_src("loadPipelines")
-    row = func_src("pipelineRow")
-    assert 'button("Export", () => exportPipeline(pl.id), { disabled: builtin, hint: BUILTIN_EXPORT })' in row
-    assert 'const builtin = pl.level === "builtin";' in row
-    exp = func_src("exportPipeline")
-    assert 'await api("/api/share/export", { kind: "pipeline", id });' in exp
+def test_the_tab_lists_pipelines_then_steps_over_the_whole_width():
+    assert 'for (const kind of ["pipeline", "step"]) root.append(shareSection(kind, ws));' in func_src("pipelinesView")
+    assert 'pipeline: { list: "pipelines", api: "/api/pipelines"' in PAGE and 'step: { list: "steps", api: "/api/steps"' in PAGE
+    section = func_src("shareSection")
+    assert "`${k.title} of ${ws.name}`" in section and 'button(`Import ${kind}`, () => chooseBundle(kind), { cls: "primary" })' in section
+    # The title takes the free space, so each Import button sits on the far right; nothing limits the width.
+    assert ".page-head .page-title { flex: 1; margin: 0; }" in PAGE
+    for rule in (".page-head {", ".share-list {", ".share-row {"):
+        line = PAGE[PAGE.index(rule):PAGE.index("\n", PAGE.index(rule))]
+        assert "max-width" not in line
+    row = func_src("shareRow")
+    assert 'button("Export", () => exportBundle(kind, row.id), { disabled: row.level === "builtin", hint: SHARE_KINDS[kind].builtin })' in row
+    exp = func_src("exportBundle")
+    assert 'await api("/api/share/export", { kind, id });' in exp
     assert "status = { text: await saveBundle(text, result.filename), warnings: result.warnings };" in exp
     save = func_src("saveBundle")
     assert 'app.postMessage({ type: "save-file", filename, text })' in save and "download: filename" in save
 
 
-def test_pipelines_page_imports_a_bundle_and_asks_a_new_name_when_taken():
-    assert 'button("Import", chooseBundle, { cls: "primary" })' in func_src("pipelinesView")
+def test_import_asks_a_new_name_when_taken_and_checks_the_kind():
     assert 'el("input", { type: "file", accept: ".json,application/json", hidden: "" })' in func_src("chooseBundle")
     preview = func_src("previewImport")
     assert 'await api("/api/share/import/dry-run", sent)' in preview and "if (newId) sent.new_id = newId;" in preview
-    assert "if (plan.name_taken) return askNewName(text, plan);" in preview
+    assert "if (plan.kind !== kind)" in preview and "if (plan.name_taken) return askNewName(kind, text, plan);" in preview
     ask = func_src("askNewName")
-    assert "if (!PIPELINE_ID.test(id))" in ask and "await previewImport(text, id);" in ask
+    assert "if (!SHARE_ID.test(id))" in ask and "await previewImport(kind, text, id);" in ask
     plan = func_src("showImportPlan")
     assert 'await api("/api/share/import", { ...sent, replace: !!plan.conflicts })' in plan
-    assert 'plan.conflicts ? "Replace and import" : "Import"' in plan and "state.pipelines = null;" in plan
+    assert 'plan.conflicts ? "Replace and import" : "Import"' in plan and "state.share = { pipelines: null, steps: null, status };" in plan

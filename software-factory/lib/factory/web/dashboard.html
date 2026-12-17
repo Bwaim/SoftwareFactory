@@ -157,14 +157,15 @@ button.launch::before { content: "+"; font-size: 1.4em; font-weight: 600; line-h
 .card .row a { text-decoration: none; font-weight: 700; }
 .card .title { font-weight: 600; font-size: 14px; line-height: 1.35; }
 .page-title { margin: 0 0 12px; font-size: 20px; font-weight: 800; }
-.page-head { display: flex; align-items: center; gap: 12px; max-width: 960px; margin-bottom: 12px; }
+.share-page { display: flex; flex-direction: column; gap: 28px; }
+.page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .page-head .page-title { flex: 1; margin: 0; }
 .import-files { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
-.pipeline-list { display: flex; flex-direction: column; gap: 8px; max-width: 960px; }
-.pipeline-row { flex-direction: row; align-items: center; gap: 16px; }
-.pipeline-row .pipeline-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.pipeline-row .pipeline-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pipeline-row .pill.level { background: var(--raised); color: var(--soft); }
+.share-list { display: flex; flex-direction: column; gap: 8px; }
+.share-row { flex-direction: row; align-items: center; gap: 16px; }
+.share-row .share-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.share-row .share-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill.level { background: var(--raised); color: var(--soft); }
 .settings { max-width: 640px; }
 .settings > .muted { margin: 0 0 8px; }
 .theme-picker { border: 0; margin: 0; padding: 16px 0; border-bottom: 1px solid var(--panel-line); min-width: 0; }
@@ -615,7 +616,7 @@ function setWorkspace(id) {
   if (id) { try { prefSet(WORKSPACE_KEY, id); } catch (e) {} }
   const url = new URL(location.href);
   if (id) url.searchParams.set("ws", id); else url.searchParams.delete("ws");
-  if (switched) { url.hash = ""; state.pipelines = null; state.pipelineStatus = new Map(); }
+  if (switched) { url.hash = ""; state.share = null; }
   history.replaceState(null, "", url);
   closeModal();
   state.lastKey = null;
@@ -1526,91 +1527,100 @@ async function openClean() {
 }
 
 const LEVEL_LABELS = { builtin: "Built-in", generic: "Library", local: "This workspace" };
-const BUILTIN_EXPORT = "Built-in pipelines cannot be exported: everyone already has them.";
-/** The pipelines this workspace can run, one row each, with an Export button that saves the same bundle as the pipeline editor. */
+const SHARE_KINDS = {
+  pipeline: { list: "pipelines", api: "/api/pipelines", title: "Pipelines", none: "This workspace has no pipeline.", builtin: "Built-in pipelines cannot be exported: everyone already has them." },
+  step: { list: "steps", api: "/api/steps", title: "Steps", none: "This workspace has no step.", builtin: "Built-in steps cannot be exported: everyone already has them." },
+};
+const SHARE_ID = /^[a-z][a-z0-9_-]*$/;
+/** The tab lists the workspace's pipelines, then its steps: one row each with an Export button, and an Import button per list. */
 function pipelinesView() {
-  const root = el("div");
+  const root = el("div", { class: "share-page" });
   const ws = currentWorkspace();
-  root.append(el("div", { class: "page-head" },
-    el("h2", { class: "page-title" }, ws ? `Pipelines of ${ws.name}` : "Pipelines"),
-    button("Import", chooseBundle, { cls: "primary" })));
-  if (!state.pipelines) {
-    loadPipelines();
-    root.append(el("p", { class: "muted" }, "Loading the pipelines…"));
-    return root;
-  }
-  if (!state.pipelines.length) { root.append(el("p", { class: "muted" }, "This workspace has no pipeline.")); return root; }
-  const list = el("div", { class: "pipeline-list", role: "list" });
-  for (const pl of state.pipelines) list.append(pipelineRow(pl));
-  root.append(list);
+  if (!state.share) state.share = { pipelines: null, steps: null, status: new Map() };
+  for (const kind of ["pipeline", "step"]) root.append(shareSection(kind, ws));
   return root;
 }
-async function loadPipelines() {
-  if (state.pipelinesLoading) return;
-  state.pipelinesLoading = true;
+function shareSection(kind, ws) {
+  const k = SHARE_KINDS[kind];
+  const section = el("section", { class: "share-section", "aria-label": k.title });
+  section.append(el("div", { class: "page-head" },
+    el("h2", { class: "page-title" }, ws ? `${k.title} of ${ws.name}` : k.title),
+    button(`Import ${kind}`, () => chooseBundle(kind), { cls: "primary" })));
+  const rows = state.share[k.list];
+  if (!rows) { loadShareList(kind); section.append(el("p", { class: "muted" }, `Loading the ${k.list}…`)); return section; }
+  if (!rows.length) { section.append(el("p", { class: "muted" }, k.none)); return section; }
+  const list = el("div", { class: "share-list", role: "list" });
+  for (const row of rows) list.append(shareRow(kind, row));
+  section.append(list);
+  return section;
+}
+async function loadShareList(kind) {
+  const k = SHARE_KINDS[kind];
+  state.shareLoading = state.shareLoading || new Set();
+  if (state.shareLoading.has(kind)) return;
+  state.shareLoading.add(kind);
   const ws = state.ws;
   try {
-    const rows = await api("/api/pipelines");
-    if (ws === state.ws) { state.pipelines = rows; if (state.view === "pipelines") render(); }
-  } catch (e) {} finally { state.pipelinesLoading = false; }
+    const rows = await api(k.api);
+    if (ws === state.ws && state.share) { state.share[k.list] = rows; if (state.view === "pipelines") render(); }
+  } catch (e) {} finally { state.shareLoading.delete(kind); }
 }
-function pipelineRow(pl) {
-  const status = (state.pipelineStatus || new Map()).get(pl.id);
-  const text = el("div", { class: "pipeline-text" },
-    el("div", { class: "pipeline-name" }, el("strong", {}, pl.id), el("span", { class: "pill level" }, LEVEL_LABELS[pl.level] || pl.level)));
-  if (pl.description) text.append(el("div", { class: "muted" }, pl.description));
+function shareRow(kind, row) {
+  const status = state.share.status.get(kind + ":" + row.id);
+  const name = el("div", { class: "share-name" }, el("strong", {}, row.id), el("span", { class: "pill level" }, LEVEL_LABELS[row.level] || row.level));
+  if (row.hidden) name.append(el("span", { class: "pill level" }, "Hidden"));
+  const text = el("div", { class: "share-text" }, name);
+  if (row.description) text.append(el("div", { class: "muted" }, row.description));
   if (status) text.append(el("div", { class: status.error ? "warning" : "muted", role: "status" }, status.text));
   for (const w of (status && status.warnings) || []) text.append(el("div", { class: "warning" }, "Warning: " + w));
-  const builtin = pl.level === "builtin";
-  return el("div", { class: "card pipeline-row", role: "listitem" }, text,
-    button("Export", () => exportPipeline(pl.id), { disabled: builtin, hint: BUILTIN_EXPORT }));
+  return el("div", { class: "card share-row", role: "listitem" }, text,
+    button("Export", () => exportBundle(kind, row.id), { disabled: row.level === "builtin", hint: SHARE_KINDS[kind].builtin }));
 }
-async function exportPipeline(id) {
-  if (!state.pipelineStatus) state.pipelineStatus = new Map();
+async function exportBundle(kind, id) {
   let status;
   try {
-    const result = await api("/api/share/export", { kind: "pipeline", id });
+    const result = await api("/api/share/export", { kind, id });
     const text = JSON.stringify(result.bundle, null, 2) + "\n";
     status = { text: await saveBundle(text, result.filename), warnings: result.warnings };
   } catch (e) { status = { text: "Error: " + e.message, error: true }; }
-  state.pipelineStatus.set(id, status);
+  state.share.status.set(kind + ":" + id, status);
   if (state.view === "pipelines") render();
 }
-const PIPELINE_ID = /^[a-z][a-z0-9_-]*$/;
 /** Import asks for a .factory.json file: from an export of this dashboard, the pipeline editor or another developer. */
-function chooseBundle() {
+function chooseBundle(kind) {
   const input = el("input", { type: "file", accept: ".json,application/json", hidden: "" });
   input.addEventListener("change", async () => {
     const file = input.files && input.files[0];
     input.remove();
-    if (file) await previewImport(await file.text());
+    if (file) await previewImport(kind, await file.text());
   });
   document.body.append(input);
   input.click();
 }
-/** A dry run first; a pipeline whose name is taken asks for a new one, then the preview lists every file before anything is written. */
-async function previewImport(text, newId) {
+/** A dry run first; a name already taken asks for a new one, then the preview lists every file before anything is written. */
+async function previewImport(kind, text, newId) {
   const sent = { text, target: "local" };
   if (newId) sent.new_id = newId;
   let plan;
   try { plan = await api("/api/share/import/dry-run", sent); } catch (e) { return; }
-  if (plan.name_taken) return askNewName(text, plan);
+  if (plan.kind !== kind) { showError(`This file holds a ${plan.kind}, not a ${kind}. Use Import ${plan.kind}.`); return; }
+  if (plan.name_taken) return askNewName(kind, text, plan);
   showImportPlan(sent, plan);
 }
-function askNewName(text, plan) {
+function askNewName(kind, text, plan) {
   const name = el("input", { type: "text", id: "import-new-id", value: plan.id + "-2", autocomplete: "off", spellcheck: "false" });
   const problem = el("div", { class: "warning", role: "alert" });
-  const taken = new Set((state.pipelines || []).map((p) => p.id));
+  const taken = new Set((state.share[SHARE_KINDS[kind].list] || []).map((r) => r.id));
   const go = button("Continue", async () => {
     const id = name.value.trim();
-    if (!PIPELINE_ID.test(id)) { problem.textContent = "Use lower case letters, digits, - and _, starting with a letter."; return; }
-    if (taken.has(id)) { problem.textContent = `A pipeline named ${id} already exists too.`; return; }
+    if (!SHARE_ID.test(id)) { problem.textContent = "Use lower case letters, digits, - and _, starting with a letter."; return; }
+    if (taken.has(id)) { problem.textContent = `A ${kind} named ${id} already exists too.`; return; }
     closeModal();
-    await previewImport(text, id);
+    await previewImport(kind, text, id);
   }, { cls: "primary" });
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } });
   showModal({ title: "Choose a new name", dismissable: true, content: [
-    el("p", {}, `A pipeline named ${plan.id} already exists (${plan.name_taken}). Enter a name for the imported one.`),
+    el("p", {}, `A ${kind} named ${plan.id} already exists (${plan.name_taken}). Enter a name for the imported one.`),
     field("New name", name), problem,
     el("div", { class: "buttons" }, button("Cancel", closeModal), go)] });
   name.focus();
@@ -1624,9 +1634,9 @@ function showImportPlan(sent, plan) {
   const go = button(plan.conflicts ? "Replace and import" : "Import", async () => {
     const done = await api("/api/share/import", { ...sent, replace: !!plan.conflicts });
     closeModal();
-    state.pipelines = null;
-    if (!state.pipelineStatus) state.pipelineStatus = new Map();
-    if (done.kind === "pipeline") state.pipelineStatus.set(done.id, { text: `Imported ${done.written.length} file${done.written.length === 1 ? "" : "s"}.` });
+    const status = state.share.status;
+    state.share = { pipelines: null, steps: null, status };
+    status.set(done.kind + ":" + done.id, { text: `Imported ${done.written.length} file${done.written.length === 1 ? "" : "s"}.` });
     render();
   }, { cls: "primary" });
   showModal({ title: `Import the ${plan.kind} ${plan.id}`, dismissable: true, content: [
@@ -2376,7 +2386,7 @@ byId("term-reconnect").addEventListener("click", () => { stopLive(); renderTermi
 function setView(view) { state.view = view; render(); }
 byId("tab-tasks").addEventListener("click", () => setView("tasks"));
 byId("tab-backlog").addEventListener("click", () => setView("backlog"));
-byId("tab-pipelines").addEventListener("click", () => { state.pipelines = null; setView("pipelines"); });
+byId("tab-pipelines").addEventListener("click", () => { if (state.share) { state.share.pipelines = state.share.steps = null; } setView("pipelines"); });
 byId("tab-settings").addEventListener("click", () => setView("settings"));
 refresh(true);
 setInterval(refresh, REFRESH_MS);
