@@ -576,3 +576,12 @@ def test_import_asks_a_new_name_when_taken_and_checks_the_kind():
     plan = func_src("showImportPlan")
     assert 'await api("/api/share/import", { ...sent, replace: !!plan.conflicts })' in plan
     assert 'plan.conflicts ? "Replace and import" : "Import"' in plan and "state.share = { pipelines: null, steps: null, status };" in plan
+
+
+def test_help_link_follows_the_updated_time():
+    header = PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
+    assert header.index('id="updated"') < header.index('id="help"')
+    link = header[header.index('<a id="help"'):]
+    link = link[:link.index("</a>")]
+    assert 'href="https://claude.ai/artifact/' in link
+    assert 'target="_blank"' in link and 'rel="noopener"' in link and ">Help" in link

@@ -59,6 +59,10 @@ header nav { display: flex; gap: 4px; align-self: stretch; align-items: flex-end
 .brand .wordmark { font-size: 22px; font-weight: 800; letter-spacing: .05em; line-height: 1.1; }
 .brand .wordmark em { font-style: normal; color: var(--brand-pink); }
 #updated { color: var(--muted-strong); }
+/* Help opens the user manual: a new tab in a browser, the default browser from the Dock app. */
+.help-link { font-size: 13px; font-weight: 600; min-height: 32px; padding: 0 14px; border-radius: 16px; display: inline-flex; align-items: center;
+  border: 1px solid var(--line); background: var(--panel); color: var(--fg); text-decoration: none; }
+.help-link:hover { background: var(--raised); }
 .workspace { flex: 1; display: flex; min-height: 0; min-width: 0; }
 .layout { flex: 1; display: flex; min-height: 0; }
 #main, #sidebar, #ws-list, #detail-main, #live-host .xterm-viewport { overscroll-behavior: contain; }
@@ -413,6 +417,7 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
   <span class="grow"></span>
   <span id="offline" hidden title="The dashboard cannot reach the factory server. The board may be out of date.">Offline</span>
   <span id="updated" class="muted"></span>
+  <a id="help" class="help-link" href="https://claude.ai/artifact/34kJ7ByAHVdcXmWzgS9Yw2" target="_blank" rel="noopener" title="Open the CAPTN user manual">Help</a>
 </header>
 <div class="layout">
   <div id="lcol-ws">
