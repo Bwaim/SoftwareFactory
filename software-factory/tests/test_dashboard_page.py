@@ -34,7 +34,8 @@ def test_empty_columns_shrink_and_hide_clean():
 
 
 def test_view_tabs_are_folder_tabs_not_pills():
-    assert "header nav { display: flex; gap: 4px; align-self: stretch; align-items: flex-end; margin-bottom: -13px; }" in PAGE
+    assert "header nav { display: flex; gap: 4px; align-self: stretch; align-items: flex-end; margin-bottom: -1px; }" in PAGE
+    assert "padding: 0 24px; min-height: 48px;" in PAGE and 'class="tagline"' not in PAGE
     header = PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
     assert 'id="tab-tasks"' in header and 'id="tab-backlog"' in header
     # A tab switches the whole page under the header: Backlog hides every side column and names its workspace instead.
@@ -135,7 +136,7 @@ def test_workspace_button_labels():
 
 
 def test_workspace_button_truncates_long_names():
-    assert "#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; }" in PAGE
+    assert "#ws-button .ws-current { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 700; }" in PAGE
 
 
 def test_workspace_list_scrolls_and_add_stays_visible():
@@ -360,7 +361,7 @@ def test_rename_end_returns_focus_to_the_row():
 def test_final_fixes_header_media_query():
     start = PAGE.index("@media (max-width: 1200px) {")
     block = PAGE[start:PAGE.index("\n}\n", start)]
-    assert ".brand .tagline { display: none; }" in block
+    assert "tagline" not in block
     assert "#ws-button .ws-current { max-width: 160px; }" in block
     assert start < PAGE.index("@media (max-width: 900px) {")
 
@@ -395,10 +396,11 @@ def test_rename_blur_keeps_the_pending_click_target():
 def test_workspace_button_is_a_card_between_logo_and_tabs():
     header = header_html()
     assert header.index('class="brand"') < header.index('id="ws-picker"') < header.index('<nav aria-label="Views">')
-    # A 52px card with squarer corners, unlike the pill menus and the folder tabs.
-    assert "#ws-picker > summary { gap: 12px; height: 52px; min-width: 200px; max-width: 340px; padding: 0 12px 0 14px; border-radius: 10px; letter-spacing: normal; font-weight: 400; }" in PAGE
-    assert "#ws-button .ws-label { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }" in PAGE
-    assert "#ws-button .ws-chev { align-self: stretch; display: grid; place-items: center; padding-left: 10px; border-left: 1px solid var(--panel-line); font-size: 12px; color: var(--muted); }" in PAGE
+    # A block as tall as the header, on the panel colour with a pink bottom edge like the current tab.
+    assert "#ws-picker { align-self: stretch; display: flex; }" in PAGE
+    assert "#ws-picker > summary { gap: 14px; align-self: stretch; height: auto; min-width: 260px; max-width: 340px; padding: 0 20px; border: 0; border-bottom: 3px solid var(--brand-pink); border-radius: 0; background: var(--panel); letter-spacing: normal; font-weight: 400; }" in PAGE
+    assert "#ws-button .ws-label { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--link); }" in PAGE
+    assert "#ws-button .ws-chev { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; font-size: 12px; color: var(--muted); }" in PAGE
     fn = func_src("renderWorkspaceButton")
     assert 'el("span", { class: "ws-text" }, el("span", { class: "ws-label" }, "Workspace"), el("span", { class: "ws-current" }, ws ? ws.name : "No workspace"))' in fn
     assert 'el("span", { class: "ws-chev", "aria-hidden": "true" }, "▾")' in fn
