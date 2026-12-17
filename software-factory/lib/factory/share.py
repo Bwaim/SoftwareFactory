@@ -417,15 +417,47 @@ def import_warnings(ctx, parsed, target, reg):
     return warnings
 
 
-def import_bundle(ctx, text, target="local", replace=False, dry_run=False):
+MAIN_PATHS = {"pipeline": "pipelines/{}.yaml", "step": "steps/{}.md"}
+
+
+def renamed(text, new_id):
+    """The bundle text with its pipeline or step under `new_id`: the bundle id, the main file's name and its `id:` line."""
+    if not is_valid_id(new_id):
+        raise FactoryError(f"`{new_id}` is not a valid id: lower case letters, digits, `-` and `_`, starting with a letter.")
+    data = json.loads(unfence(text.lstrip("\ufeff").strip())) if isinstance(text, str) else None
+    if not isinstance(data, dict) or data.get("kind") not in MAIN_PATHS or not isinstance(data.get("files"), list) or not data["files"]:
+        raise FactoryError("Only a pipeline or step bundle can be imported under a new name.")
+    kind, old_id, first = data["kind"], data.get("id"), data["files"][0]
+    if not isinstance(first, dict) or first.get("path") != MAIN_PATHS[kind].format(old_id) or not isinstance(first.get("text"), str):
+        raise FactoryError(f"The bundle's first file must be its {kind}.")
+    data["id"] = new_id
+    first["path"] = MAIN_PATHS[kind].format(new_id)
+    first["text"] = re.sub(rf"^id:[ \t]*['\"]?{re.escape(old_id)}['\"]?[ \t]*$", f"id: {new_id}", first["text"], count=1, flags=re.M)
+    return json.dumps(data)
+
+
+def name_taken(ctx, parsed):
+    """Where a pipeline or step with the bundle's id already exists for this workspace, or None."""
+    reg = Registry.load(ctx)
+    existing = (reg.pipelines if parsed.kind == "pipeline" else reg.steps).get(parsed.id)
+    return LEVEL_NAMES.get(existing.level, existing.level) if existing else None
+
+
+def import_bundle(ctx, text, target="local", replace=False, dry_run=False, new_id=None):
     if target not in ("local", "generic"):
         raise FactoryError(TARGET_REFUSAL)
+    if new_id:
+        try:
+            text = renamed(text, new_id)
+        except (ValueError, RecursionError):
+            raise FactoryError("The bundle is not valid JSON.")
     parsed = parse(text)
     root = catalog.dest_root(ctx, target)
     try:
         plan, items = plan_import(ctx, parsed, target, root)
     except (TypeError, AttributeError, ValueError) as e:
         raise FactoryError(f"The bundle is not valid: {e}")
+    plan["name_taken"] = name_taken(ctx, parsed)
     if dry_run:
         return plan
     if plan["conflicts"] and not replace:

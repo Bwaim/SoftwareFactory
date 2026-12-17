@@ -78,13 +78,9 @@ def test_selected_card_stands_out():
     assert "0 0 0 2px var(--brand-pink)" in rule and "color-mix(in srgb, var(--brand-pink) 10%, var(--panel))" in rule
 
 
-def test_fullscreen_toggle_in_header():
-    header = PAGE[PAGE.index("<header>"):PAGE.index("</header>")]
-    assert 'id="fullscreen-toggle" aria-pressed="false" aria-label="Enter full screen"' in header
-    assert '#fullscreen-toggle[aria-pressed="true"] { color: var(--brand-pink); }' in PAGE
-    for text in ["document.documentElement.requestFullscreen()", "document.exitFullscreen()",
-                 'addEventListener("fullscreenchange", updateFullscreenButton)', "fullscreenButton.hidden = !document.fullscreenEnabled;"]:
-        assert text in PAGE
+def test_no_fullscreen_button():
+    # The window's own macOS full screen does it: the header has no button for it.
+    assert "fullscreen" not in PAGE.lower() and "icon-button" not in PAGE
 
 
 def test_focus_asks_terminal_app():
@@ -539,3 +535,44 @@ def test_selected_tasks_open_the_columns_last_left_open():
     # Clicking the selected task closes both columns without changing what the next task opens.
     assert "rememberPanels" not in PAGE[PAGE.index("function toggleTask("):PAGE.index("function revealTaskColumn(")]
     assert "return { details: details || !term, term };" in PAGE
+
+
+def test_pipelines_tab_sits_between_backlog_and_settings():
+    header = header_html()
+    assert header.index('id="tab-backlog"') < header.index('id="tab-pipelines">Pipelines</button>') < header.index('id="tab-settings"')
+    assert 'for (const view of ["tasks", "backlog", "pipelines", "settings"]) {' in PAGE
+    assert 'if (state.view === "pipelines") return pipelinesView();' in PAGE
+    # Opening the tab reloads both lists; switching workspace drops them.
+    assert 'byId("tab-pipelines").addEventListener("click", () => { if (state.share) { state.share.pipelines = state.share.steps = null; } setView("pipelines"); });' in PAGE
+    assert 'if (switched) { url.hash = ""; state.share = null; }' in func_src("setWorkspace")
+
+
+def test_the_tab_lists_pipelines_then_steps_over_the_whole_width():
+    assert 'for (const kind of ["pipeline", "step"]) root.append(shareSection(kind, ws));' in func_src("pipelinesView")
+    assert 'pipeline: { list: "pipelines", api: "/api/pipelines"' in PAGE and 'step: { list: "steps", api: "/api/steps"' in PAGE
+    section = func_src("shareSection")
+    assert "`${k.title} of ${ws.name}`" in section and 'button(`Import ${kind}`, () => chooseBundle(kind), { cls: "primary" })' in section
+    # The title takes the free space, so each Import button sits on the far right; nothing limits the width.
+    assert ".page-head .page-title { flex: 1; margin: 0; }" in PAGE
+    for rule in (".page-head {", ".share-list {", ".share-row {"):
+        line = PAGE[PAGE.index(rule):PAGE.index("\n", PAGE.index(rule))]
+        assert "max-width" not in line
+    row = func_src("shareRow")
+    assert 'button("Export", () => exportBundle(kind, row.id), { disabled: row.level === "builtin", hint: SHARE_KINDS[kind].builtin })' in row
+    exp = func_src("exportBundle")
+    assert 'await api("/api/share/export", { kind, id });' in exp
+    assert "status = { text: await saveBundle(text, result.filename), warnings: result.warnings };" in exp
+    save = func_src("saveBundle")
+    assert 'app.postMessage({ type: "save-file", filename, text })' in save and "download: filename" in save
+
+
+def test_import_asks_a_new_name_when_taken_and_checks_the_kind():
+    assert 'el("input", { type: "file", accept: ".json,application/json", hidden: "" })' in func_src("chooseBundle")
+    preview = func_src("previewImport")
+    assert 'await api("/api/share/import/dry-run", sent)' in preview and "if (newId) sent.new_id = newId;" in preview
+    assert "if (plan.kind !== kind)" in preview and "if (plan.name_taken) return askNewName(kind, text, plan);" in preview
+    ask = func_src("askNewName")
+    assert "if (!SHARE_ID.test(id))" in ask and "await previewImport(kind, text, id);" in ask
+    plan = func_src("showImportPlan")
+    assert 'await api("/api/share/import", { ...sent, replace: !!plan.conflicts })' in plan
+    assert 'plan.conflicts ? "Replace and import" : "Import"' in plan and "state.share = { pipelines: null, steps: null, status };" in plan

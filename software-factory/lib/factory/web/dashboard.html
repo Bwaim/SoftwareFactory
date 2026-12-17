@@ -59,11 +59,6 @@ header nav { display: flex; gap: 4px; align-self: stretch; align-items: flex-end
 .brand .wordmark { font-size: 22px; font-weight: 800; letter-spacing: .05em; line-height: 1.1; }
 .brand .wordmark em { font-style: normal; color: var(--brand-pink); }
 #updated { color: var(--muted-strong); }
-.icon-button { width: 36px; padding: 0; border-radius: 50%; background: transparent; }
-.icon-button svg { width: 18px; height: 18px; }
-#fullscreen-toggle .exit, #fullscreen-toggle[aria-pressed="true"] .enter { display: none; }
-#fullscreen-toggle[aria-pressed="true"] .exit { display: block; }
-#fullscreen-toggle[aria-pressed="true"] { color: var(--brand-pink); }
 .workspace { flex: 1; display: flex; min-height: 0; min-width: 0; }
 .layout { flex: 1; display: flex; min-height: 0; }
 #main, #sidebar, #ws-list, #detail-main, #live-host .xterm-viewport { overscroll-behavior: contain; }
@@ -162,6 +157,15 @@ button.launch::before { content: "+"; font-size: 1.4em; font-weight: 600; line-h
 .card .row a { text-decoration: none; font-weight: 700; }
 .card .title { font-weight: 600; font-size: 14px; line-height: 1.35; }
 .page-title { margin: 0 0 12px; font-size: 20px; font-weight: 800; }
+.share-page { display: flex; flex-direction: column; gap: 28px; }
+.page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.page-head .page-title { flex: 1; margin: 0; }
+.import-files { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.share-list { display: flex; flex-direction: column; gap: 8px; }
+.share-row { flex-direction: row; align-items: center; gap: 16px; }
+.share-row .share-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.share-row .share-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill.level { background: var(--raised); color: var(--soft); }
 .settings { max-width: 640px; }
 .settings > .muted { margin: 0 0 8px; }
 .theme-picker { border: 0; margin: 0; padding: 16px 0; border-bottom: 1px solid var(--panel-line); min-width: 0; }
@@ -377,11 +381,11 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
 <div id="migration" hidden></div>
 <svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
   <symbol id="captain-bot" viewBox="0 0 120 120">
-    <rect x="18" y="68" width="8" height="18" rx="4" fill="#C4005E"/><rect x="94" y="68" width="8" height="18" rx="4" fill="#C4005E"/>
-    <rect x="26" y="50" width="68" height="56" rx="18" fill="#673888"/>
-    <path d="M30 48 L22 28 Q60 10 98 28 L90 48 Z" fill="#C4005E"/>
+    <rect x="18" y="68" width="8" height="18" rx="4" fill="var(--bot-hat)"/><rect x="94" y="68" width="8" height="18" rx="4" fill="var(--bot-hat)"/>
+    <rect x="26" y="50" width="68" height="56" rx="18" fill="var(--bot-body)"/>
+    <path d="M30 48 L22 28 Q60 10 98 28 L90 48 Z" fill="var(--bot-hat)"/>
     <rect x="20" y="44" width="80" height="11" rx="5.5" fill="var(--bot-band)"/>
-    <circle cx="60" cy="32" r="7" fill="#FECD40"/>
+    <circle cx="60" cy="32" r="7" fill="var(--bot-badge)"/>
     <circle cx="46" cy="76" r="8" fill="var(--bot-eye)"/><circle cx="47.5" cy="77" r="3.5" fill="var(--bot-band)"/>
     <line x1="66" y1="64" x2="94" y2="58" stroke="var(--bot-band)" stroke-width="3" stroke-linecap="round"/>
     <circle cx="74" cy="76" r="9" fill="var(--bot-band)"/>
@@ -403,15 +407,12 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
   <nav aria-label="Views">
     <button class="tab" id="tab-tasks">Tasks</button>
     <button class="tab" id="tab-backlog">Backlog</button>
+    <button class="tab" id="tab-pipelines">Pipelines</button>
     <button class="tab" id="tab-settings">Settings</button>
   </nav>
   <span class="grow"></span>
   <span id="offline" hidden title="The dashboard cannot reach the factory server. The board may be out of date.">Offline</span>
   <span id="updated" class="muted"></span>
-  <button type="button" class="icon-button" id="fullscreen-toggle" aria-pressed="false" aria-label="Enter full screen" title="Enter full screen">
-    <svg class="enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
-    <svg class="exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
-  </button>
 </header>
 <div class="layout">
   <div id="lcol-ws">
@@ -615,7 +616,7 @@ function setWorkspace(id) {
   if (id) { try { prefSet(WORKSPACE_KEY, id); } catch (e) {} }
   const url = new URL(location.href);
   if (id) url.searchParams.set("ws", id); else url.searchParams.delete("ws");
-  if (switched) url.hash = "";
+  if (switched) { url.hash = ""; state.share = null; }
   history.replaceState(null, "", url);
   closeModal();
   state.lastKey = null;
@@ -770,7 +771,7 @@ function render() {
   banner.hidden = !adapterDown();
   banner.textContent = adapterDown() ? state.info.adapter.message : "";
   renderMigration();
-  for (const view of ["tasks", "backlog", "settings"]) {
+  for (const view of ["tasks", "backlog", "pipelines", "settings"]) {
     const tab = byId("tab-" + view);
     tab.classList.toggle("on", state.view === view);
     if (state.view === view) tab.setAttribute("aria-current", "page"); else tab.removeAttribute("aria-current");
@@ -795,6 +796,7 @@ function mainView() {
   if (!ws) return el("div", {}, el("p", { class: "muted" }, workspaceLayout() === "column" ? "No workspace. Click + to add a factory." : "No workspace. Open the workspace menu at the top left to add a factory."));
   if (ws.error) return el("div", {}, el("p", { class: "ws-error" }, ws.error));
   if (state.view === "settings") return settingsView();
+  if (state.view === "pipelines") return pipelinesView();
   return state.view === "tasks" ? tasksView() : backlogView();
 }
 function closeOnClick(menu) {
@@ -1524,6 +1526,139 @@ async function openClean() {
     el("div", { class: "footer" }, closeButton(), button("Check selected", checkSelected), deleteButton));
 }
 
+const LEVEL_LABELS = { builtin: "Built-in", generic: "Library", local: "This workspace" };
+const SHARE_KINDS = {
+  pipeline: { list: "pipelines", api: "/api/pipelines", title: "Pipelines", none: "This workspace has no pipeline.", builtin: "Built-in pipelines cannot be exported: everyone already has them." },
+  step: { list: "steps", api: "/api/steps", title: "Steps", none: "This workspace has no step.", builtin: "Built-in steps cannot be exported: everyone already has them." },
+};
+const SHARE_ID = /^[a-z][a-z0-9_-]*$/;
+/** The tab lists the workspace's pipelines, then its steps: one row each with an Export button, and an Import button per list. */
+function pipelinesView() {
+  const root = el("div", { class: "share-page" });
+  const ws = currentWorkspace();
+  if (!state.share) state.share = { pipelines: null, steps: null, status: new Map() };
+  for (const kind of ["pipeline", "step"]) root.append(shareSection(kind, ws));
+  return root;
+}
+function shareSection(kind, ws) {
+  const k = SHARE_KINDS[kind];
+  const section = el("section", { class: "share-section", "aria-label": k.title });
+  section.append(el("div", { class: "page-head" },
+    el("h2", { class: "page-title" }, ws ? `${k.title} of ${ws.name}` : k.title),
+    button(`Import ${kind}`, () => chooseBundle(kind), { cls: "primary" })));
+  const rows = state.share[k.list];
+  if (!rows) { loadShareList(kind); section.append(el("p", { class: "muted" }, `Loading the ${k.list}…`)); return section; }
+  if (!rows.length) { section.append(el("p", { class: "muted" }, k.none)); return section; }
+  const list = el("div", { class: "share-list", role: "list" });
+  for (const row of rows) list.append(shareRow(kind, row));
+  section.append(list);
+  return section;
+}
+async function loadShareList(kind) {
+  const k = SHARE_KINDS[kind];
+  state.shareLoading = state.shareLoading || new Set();
+  if (state.shareLoading.has(kind)) return;
+  state.shareLoading.add(kind);
+  const ws = state.ws;
+  try {
+    const rows = await api(k.api);
+    if (ws === state.ws && state.share) { state.share[k.list] = rows; if (state.view === "pipelines") render(); }
+  } catch (e) {} finally { state.shareLoading.delete(kind); }
+}
+function shareRow(kind, row) {
+  const status = state.share.status.get(kind + ":" + row.id);
+  const name = el("div", { class: "share-name" }, el("strong", {}, row.id), el("span", { class: "pill level" }, LEVEL_LABELS[row.level] || row.level));
+  if (row.hidden) name.append(el("span", { class: "pill level" }, "Hidden"));
+  const text = el("div", { class: "share-text" }, name);
+  if (row.description) text.append(el("div", { class: "muted" }, row.description));
+  if (status) text.append(el("div", { class: status.error ? "warning" : "muted", role: "status" }, status.text));
+  for (const w of (status && status.warnings) || []) text.append(el("div", { class: "warning" }, "Warning: " + w));
+  return el("div", { class: "card share-row", role: "listitem" }, text,
+    button("Export", () => exportBundle(kind, row.id), { disabled: row.level === "builtin", hint: SHARE_KINDS[kind].builtin }));
+}
+async function exportBundle(kind, id) {
+  let status;
+  try {
+    const result = await api("/api/share/export", { kind, id });
+    const text = JSON.stringify(result.bundle, null, 2) + "\n";
+    status = { text: await saveBundle(text, result.filename), warnings: result.warnings };
+  } catch (e) { status = { text: "Error: " + e.message, error: true }; }
+  state.share.status.set(kind + ":" + id, status);
+  if (state.view === "pipelines") render();
+}
+/** Import asks for a .factory.json file: from an export of this dashboard, the pipeline editor or another developer. */
+function chooseBundle(kind) {
+  const input = el("input", { type: "file", accept: ".json,application/json", hidden: "" });
+  input.addEventListener("change", async () => {
+    const file = input.files && input.files[0];
+    input.remove();
+    if (file) await previewImport(kind, await file.text());
+  });
+  document.body.append(input);
+  input.click();
+}
+/** A dry run first; a name already taken asks for a new one, then the preview lists every file before anything is written. */
+async function previewImport(kind, text, newId) {
+  const sent = { text, target: "local" };
+  if (newId) sent.new_id = newId;
+  let plan;
+  try { plan = await api("/api/share/import/dry-run", sent); } catch (e) { return; }
+  if (plan.kind !== kind) { showError(`This file holds a ${plan.kind}, not a ${kind}. Use Import ${plan.kind}.`); return; }
+  if (plan.name_taken) return askNewName(kind, text, plan);
+  showImportPlan(sent, plan);
+}
+function askNewName(kind, text, plan) {
+  const name = el("input", { type: "text", id: "import-new-id", value: plan.id + "-2", autocomplete: "off", spellcheck: "false" });
+  const problem = el("div", { class: "warning", role: "alert" });
+  const taken = new Set((state.share[SHARE_KINDS[kind].list] || []).map((r) => r.id));
+  const go = button("Continue", async () => {
+    const id = name.value.trim();
+    if (!SHARE_ID.test(id)) { problem.textContent = "Use lower case letters, digits, - and _, starting with a letter."; return; }
+    if (taken.has(id)) { problem.textContent = `A ${kind} named ${id} already exists too.`; return; }
+    closeModal();
+    await previewImport(kind, text, id);
+  }, { cls: "primary" });
+  name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go.click(); } });
+  showModal({ title: "Choose a new name", dismissable: true, content: [
+    el("p", {}, `A ${kind} named ${plan.id} already exists (${plan.name_taken}). Enter a name for the imported one.`),
+    field("New name", name), problem,
+    el("div", { class: "buttons" }, button("Cancel", closeModal), go)] });
+  name.focus();
+  name.select();
+}
+function showImportPlan(sent, plan) {
+  const list = el("ul", { class: "import-files" });
+  for (const f of plan.files) list.append(el("li", {}, el("span", { class: "pill level" }, f.status), " ", f.path, f.role === "script" || f.runs_shell ? " · runs shell commands" : ""));
+  const notes = plan.warnings.map((w) => el("div", { class: "warning" }, "Warning: " + w));
+  if (plan.conflicts) notes.push(el("div", { class: "warning" }, "Some files already exist and differ: importing replaces them."));
+  const go = button(plan.conflicts ? "Replace and import" : "Import", async () => {
+    const done = await api("/api/share/import", { ...sent, replace: !!plan.conflicts });
+    closeModal();
+    const status = state.share.status;
+    state.share = { pipelines: null, steps: null, status };
+    status.set(done.kind + ":" + done.id, { text: `Imported ${done.written.length} file${done.written.length === 1 ? "" : "s"}.` });
+    render();
+  }, { cls: "primary" });
+  showModal({ title: `Import the ${plan.kind} ${plan.id}`, dismissable: true, content: [
+    el("p", { class: "muted" }, "Into this workspace. Nothing is written before you confirm."), list, ...notes,
+    el("div", { class: "buttons" }, button("Cancel", closeModal), go)] });
+  go.focus();
+}
+/** In the dashboard app a save panel asks where; in a browser the file downloads. */
+async function saveBundle(text, filename) {
+  const app = window.webkit?.messageHandlers?.captn;
+  if (app) {
+    const path = await app.postMessage({ type: "save-file", filename, text });
+    return path ? "Saved to " + path + "." : "Export cancelled.";
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const link = el("a", { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return "Downloading " + filename + ".";
+}
 function backlogView() {
   const root = el("div");
   const ws = currentWorkspace();
@@ -1593,22 +1728,6 @@ byId("main").addEventListener("wheel", (e) => {
   e.preventDefault();
   board.scrollLeft += dx;
 }, { passive: false });
-const fullscreenButton = byId("fullscreen-toggle");
-function updateFullscreenButton() {
-  const on = !!document.fullscreenElement;
-  const label = on ? "Exit full screen" : "Enter full screen";
-  fullscreenButton.setAttribute("aria-pressed", on ? "true" : "false");
-  fullscreenButton.setAttribute("aria-label", label);
-  fullscreenButton.title = label;
-}
-/** The browser can refuse full screen (an iframe without permission, an old browser): then the button is hidden or does nothing. */
-fullscreenButton.hidden = !document.fullscreenEnabled;
-fullscreenButton.addEventListener("click", () => {
-  const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-  change.catch(() => {});
-});
-document.addEventListener("fullscreenchange", updateFullscreenButton);
-updateFullscreenButton();
 const THEME_KEY = "factory.theme";
 /** On by default: selecting a task opens its terminal next to its details, as before this setting existed. */
 const TERM_ON_SELECT_KEY = "factory.terminalOnSelect";
@@ -2267,6 +2386,7 @@ byId("term-reconnect").addEventListener("click", () => { stopLive(); renderTermi
 function setView(view) { state.view = view; render(); }
 byId("tab-tasks").addEventListener("click", () => setView("tasks"));
 byId("tab-backlog").addEventListener("click", () => setView("backlog"));
+byId("tab-pipelines").addEventListener("click", () => { if (state.share) { state.share.pipelines = state.share.steps = null; } setView("pipelines"); });
 byId("tab-settings").addEventListener("click", () => setView("settings"));
 refresh(true);
 setInterval(refresh, REFRESH_MS);

@@ -341,7 +341,7 @@ def share_export(server, query, body):
 def share_import_dry_run(server, query, body):
     from . import share
     with server.server.activity():
-        return share.import_bundle(server.ctx, body["text"], body.get("target") or "local", dry_run=True)
+        return share.import_bundle(server.ctx, body["text"], body.get("target") or "local", dry_run=True, new_id=body.get("new_id"))
 
 
 @route("POST", "/api/share/import")
@@ -349,7 +349,7 @@ def share_import(server, query, body):
     from . import share
     with server.server.activity():
         return share.import_bundle(
-            server.ctx, body["text"], body.get("target") or "local", replace=bool(body.get("replace"))
+            server.ctx, body["text"], body.get("target") or "local", replace=bool(body.get("replace")), new_id=body.get("new_id")
         )
 
 

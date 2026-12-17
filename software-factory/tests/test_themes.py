@@ -7,7 +7,7 @@ NEXTORIAN_DARK = ':root, [data-palette="nextorian"]'
 NEXTORIAN_LIGHT = ':root[data-theme="light"], [data-palette="nextorian"][data-theme="light"]'
 TOKENS = """bg top fg muted muted-strong soft column panel panel-line line raised done accent accent-hover link link-hover
 brand-pink yellow err err-line err-bg ok active-bg active-fg active-dot approval-bg approval-fg approval-dot attn-bg attn-fg
-attn-dot attn-line wait-bg wait-fg wait-dot neutral-fg paused-dot tab-on shadow bot-band bot-eye accent-fg check-fg banner-fg
+attn-dot attn-line wait-bg wait-fg wait-dot neutral-fg paused-dot tab-on shadow bot-band bot-eye bot-hat bot-body bot-badge accent-fg check-fg banner-fg
 pill-active-bg pill-active-fg pill-approval-bg pill-approval-fg pill-attn-bg pill-attn-fg pill-wait-bg pill-wait-fg
 switch-track-off switch-knob-off switch-knob-on term-bg term-line term-cursor term-selection""".split()
 
@@ -233,3 +233,22 @@ def test_current_step_mark_differs_from_done_and_approval_dots():
     # The current step is filled with --brand-pink, done steps with --active-dot (dashboard .steps).
     for name, mode, t in theme_blocks():
         assert t["brand-pink"] not in (t["active-dot"], t["approval-dot"]), (name, mode)
+
+
+def test_the_logo_follows_the_theme():
+    b = blocks()
+    # Nextorian keeps the brand colours of the logo; each other palette sets its own.
+    for sel in (NEXTORIAN_DARK, NEXTORIAN_LIGHT):
+        assert (b[sel]["bot-hat"], b[sel]["bot-body"], b[sel]["bot-badge"]) == ("#C4005E", "#673888", "#FECD40")
+    for page in ("dashboard.html", "editor.html"):
+        html = (WEB / page).read_text()
+        symbol = html[html.index('<symbol id="captain-bot"'):html.index("</symbol>")]
+        assert symbol.count('fill="var(--bot-hat)"') == 3 and 'fill="var(--bot-body)"' in symbol and 'fill="var(--bot-badge)"' in symbol
+        assert "#C4005E" not in symbol and "#673888" not in symbol and "#FECD40" not in symbol
+
+
+def test_only_warm_palettes_keep_a_gold_badge():
+    b = blocks()
+    for sel, body in b.items():
+        if "greyscale" in sel or "wachovsky" in sel:
+            assert body["bot-badge"] not in (body["yellow"], "#FECD40"), sel
