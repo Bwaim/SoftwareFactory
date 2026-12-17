@@ -245,3 +245,10 @@ def test_the_logo_follows_the_theme():
         symbol = html[html.index('<symbol id="captain-bot"'):html.index("</symbol>")]
         assert symbol.count('fill="var(--bot-hat)"') == 3 and 'fill="var(--bot-body)"' in symbol and 'fill="var(--bot-badge)"' in symbol
         assert "#C4005E" not in symbol and "#673888" not in symbol and "#FECD40" not in symbol
+
+
+def test_only_warm_palettes_keep_a_gold_badge():
+    b = blocks()
+    for sel, body in b.items():
+        if "greyscale" in sel or "wachovsky" in sel:
+            assert body["bot-badge"] not in (body["yellow"], "#FECD40"), sel
