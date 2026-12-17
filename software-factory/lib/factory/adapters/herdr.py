@@ -2,9 +2,10 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
-from .. import fsio
+from .. import fsio, notifier
 from .base import OPTIONAL, Adapter, AdapterError, herdr_name
 
 TRUST_MARKERS = ("is this a project you created or one you trust", "yes, i trust this folder")
@@ -324,7 +325,11 @@ class HerdrAdapter(Adapter):
         return bool(self.require_owned(handle).get("focused"))
 
     def notify(self, text):
-        run(["notification", "show", "CAPTN Factory", "--body", text, "--sound", "request"], check=False)
+        # Herdr's own popups are in-app toasts by default, hidden for the active tab: on macOS they are easy to miss.
+        if sys.platform == "darwin":
+            notifier.show(text)
+            return
+        run(["notification", "show", notifier.TITLE, "--body", text, "--sound", "request"], check=False)
 
 
 ADAPTER = HerdrAdapter

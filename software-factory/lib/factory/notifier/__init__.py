@@ -82,6 +82,14 @@ def ensure_app():
     return app
 
 
+def show(text):
+    """Show `text` in macOS Notification Center: through the app, else with osascript."""
+    if send(text):
+        return
+    script = f'on run argv\ndisplay notification (item 1 of argv) with title "{TITLE}" sound name "{SOUND}"\nend run'
+    subprocess.run(["osascript", "-e", script, text], capture_output=True)
+
+
 def send(text, title=TITLE, sound=SOUND):
     """Show `text` through the app. False when the app is missing, not allowed yet, or failed: the caller falls back."""
     app = ensure_app()
