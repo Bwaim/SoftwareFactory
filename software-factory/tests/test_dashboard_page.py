@@ -583,5 +583,5 @@ def test_help_link_follows_the_updated_time():
     assert header.index('id="updated"') < header.index('id="help"')
     link = header[header.index('<a id="help"'):]
     link = link[:link.index("</a>")]
-    assert 'href="https://claude.ai/artifact/' in link
+    assert 'href="/help/"' in link
     assert 'target="_blank"' in link and 'rel="noopener"' in link and ">Help" in link
