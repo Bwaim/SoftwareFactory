@@ -31,6 +31,8 @@ STATIC = {
     "/static/addon-fit.js": ("vendor/xterm/addon-fit.js", "text/javascript; charset=utf-8"),
     "/static/addon-web-links.js": ("vendor/xterm/addon-web-links.js", "text/javascript; charset=utf-8"),
     "/static/themes.css": ("themes.css", "text/css; charset=utf-8"),
+    # The user manual, opened by the Help button.
+    "/help/": ("manual/index.html", "text/html; charset=utf-8"),
 }
 UPDATE_ALLOWED = ("/api/update/run", "/api/update/close", "/api/shutdown")
 UPDATE_RUNNING = "An update is running."
@@ -323,6 +325,12 @@ def make_handler(server):
             if method == "GET" and url.path in PAGES:
                 server.last = time.time()
                 return self.reply(200, ui_prefs.inject((WEB_DIR / PAGES[url.path]).read_bytes()), "text/html; charset=utf-8")
+            if method == "GET" and url.path == "/help":
+                self.send_response(302)
+                self.send_header("Location", "/help/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if method == "GET" and url.path in STATIC:
                 path, content_type = STATIC[url.path]
                 return self.reply(200, (WEB_DIR / path).read_bytes(), content_type)

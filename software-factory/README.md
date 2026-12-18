@@ -426,6 +426,7 @@ Then review the pipeline in the browser with `factory pipeline edit <id>`.
 
 Open it with the menu action "Open dashboard" or with `factory dashboard`. `factory dashboard` works from any folder.
 The page refreshes every 5 seconds.
+The **Help** button at the top right, after the update time, opens the CAPTN user manual in a new tab. The local server serves it at `/help/`, from `lib/factory/web/manual/index.html`, so it works offline.
 The header has three views: **Tasks**, **Backlog** and **Settings**. The button at the top right shows the dashboard in full screen; click it again, or press Escape, to leave. Each view fills the whole page: Backlog and Settings hide the Details and Terminal columns, and the Workspaces column when you use it. Backlog names its workspace at the top.
 
 #### Dock app (macOS)

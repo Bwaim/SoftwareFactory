@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CAPTN user manual</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --bg: #f7f6fa; --surface: #ffffff; --fg: #1d1b26; --muted: #615d72; --line: #e3e0ec;
+  --accent: #6b3fd4; --accent-soft: #efe9fc; --term-bg: #1e1b2a; --term-fg: #ece9f6; --term-dim: #9a94b3;
+  --warn: #9a5b00; --warn-soft: #fff4e0; --pink: #c4005e;
+  --display: "Space Grotesk", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #14121b; --surface: #1c1a26; --fg: #ecebf2; --muted: #a29eb4; --line: #2e2b3b;
+  --accent: #a98bff; --accent-soft: #2a2340; --term-bg: #0d0c13; --term-fg: #ece9f6; --term-dim: #8a84a3;
+  --warn: #ffbf5e; --warn-soft: #2e2416; --pink: #ff5fa2; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #14121b; --surface: #1c1a26; --fg: #ecebf2; --muted: #a29eb4; --line: #2e2b3b;
+  --accent: #a98bff; --accent-soft: #2a2340; --term-bg: #0d0c13; --term-fg: #ece9f6; --term-dim: #8a84a3;
+  --warn: #ffbf5e; --warn-soft: #2e2416; --pink: #ff5fa2; color-scheme: dark }
+*, *::before, *::after { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: max(16px, env(safe-area-inset-top, 0px)); }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); overflow-x: clip; }
+.wrap { max-width: 720px; margin: 0 auto; padding-block: max(48px, env(safe-area-inset-top, 0px)) max(72px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header { display: grid; gap: 10px; margin-bottom: 36px; }
+.eyebrow { font: 500 13px/1 var(--body); color: var(--accent); }
+h1 { font: 700 clamp(30px, 6vw, 42px)/1.1 var(--display); margin: 0; text-wrap: balance; }
+.lede { color: var(--muted); margin: 0; max-width: 60ch; }
+h2 { font: 700 21px/1.25 var(--display); margin: 0; text-wrap: balance; }
+h3 { font: 600 15px/1.3 var(--body); margin: 0; }
+p { margin: 0; }
+code { font-family: var(--mono); font-size: .88em; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+
+/* The picture: a pipeline drawn as a track of step cards */
+.flow { margin-top: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: grid; gap: 14px; }
+.flow-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+.flow-head strong { font: 700 17px/1.2 var(--display); }
+.flow-head span { color: var(--muted); font-size: 13px; }
+.track { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; position: relative; }
+.chip { position: relative; border-radius: 10px; padding: 12px; display: grid; gap: 4px; background: var(--accent-soft); border: 1px solid transparent; }
+.chip b { font: 600 13.5px/1.3 var(--mono); overflow-wrap: anywhere; }
+.chip small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.chip .k { font: 500 11.5px/1 var(--body); color: var(--accent); }
+.chip:not(:last-child)::after { content: "→"; position: absolute; right: -11px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 14px; }
+.caption { color: var(--muted); font-size: 13px; }
+@media (max-width: 520px) { .track { grid-template-columns: minmax(0, 1fr); } .chip:not(:last-child)::after { content: "↓"; right: auto; left: 16px; top: auto; bottom: -15px; transform: none; } }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; counter-reset: s; }
+.step { position: relative; padding: 0 0 36px 52px; display: grid; gap: 14px; }
+.step::before { counter-increment: s; content: counter(s); position: absolute; left: 0; top: -2px;
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent); color: var(--surface); font: 700 15px/1 var(--display); }
+.step::after { content: ""; position: absolute; left: 15px; top: 36px; bottom: 6px; width: 2px; background: var(--line); }
+.step:last-child::after { display: none; }
+.tag { font: 500 12px/1 var(--body); color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 4px 8px; margin-left: 8px; vertical-align: 3px; white-space: nowrap; }
+
+.term { background: var(--term-bg); color: var(--term-fg); border-radius: 10px; display: flex; align-items: flex-start; gap: 12px; padding: 14px 14px 14px 16px; }
+.term pre { margin: 0; flex: 1; overflow-x: auto; font: 13.5px/1.6 var(--mono); }
+.term pre .p { color: var(--term-dim); user-select: none; }
+.term pre .c { color: var(--term-dim); }
+.copy { flex: none; min-height: 32px; font: 500 12px/1 var(--body); color: var(--term-fg); background: transparent;
+  border: 1px solid #4a4560; border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+.copy:hover { border-color: var(--term-fg); }
+.copy:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.file { font: 500 12px/1 var(--mono); color: var(--muted); margin-bottom: -8px; }
+
+ul.plain, ol.plain { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+ul.plain li::marker, ol.plain li::marker { color: var(--accent); }
+.qs { display: grid; gap: 12px; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 8px; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+
+.tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 12px/1.2 var(--body); color: var(--muted); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 600; white-space: nowrap; }
+
+.note { background: var(--warn-soft); color: var(--fg); border-radius: 10px; padding: 12px 16px; font-size: 14px; }
+.note strong { color: var(--warn); }
+
+section.more { margin-top: 16px; padding-top: 32px; border-top: 1px solid var(--line); display: grid; gap: 18px; }
+dl { margin: 0; display: grid; gap: 16px; }
+dt { font-weight: 600; }
+dd { margin: 4px 0 0; color: var(--muted); }
+dd code { color: var(--fg); }
+
+@media (max-width: 480px) { .step { padding-left: 44px; } .wrap { padding-top: 32px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100vh; }
+.side { position: sticky; top: 0; align-self: start; height: 100vh; padding: max(28px, env(safe-area-inset-top, 0px)) 16px 24px max(16px, env(safe-area-inset-left, 0px));
+  border-right: 1px solid var(--line); background: var(--surface); display: grid; align-content: start; gap: 18px; }
+.brand { display: flex; align-items: center; gap: 10px; font: 700 18px/1 var(--display); color: var(--fg); text-decoration: none; padding: 0 10px; }
+.brand svg { width: 30px; height: 30px; flex: none; }
+.side nav { display: grid; gap: 2px; }
+.side nav p { font: 600 12px/1 var(--body); color: var(--muted); padding: 10px 10px 6px; }
+.side nav a { display: block; padding: 10px; border-radius: 8px; color: var(--fg); text-decoration: none; font-weight: 500; min-height: 40px; }
+.side nav a:hover { background: var(--accent-soft); }
+.side nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--pink); }
+.stack-y { display: grid; gap: 18px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.go { display: grid; gap: 6px; padding: 16px; border-radius: 12px; background: var(--accent); color: var(--surface); text-decoration: none; }
+.go:nth-child(2) { background: var(--pink); }
+.go strong { font: 700 18px/1.2 var(--display); }
+.go span { font-size: 14px; opacity: .92; }
+.opt { color: var(--muted); font-weight: 400; }
+.page[hidden] { display: none; }
+@media (max-width: 760px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: max(14px, env(safe-area-inset-top, 0px)) 16px 10px; gap: 10px; }
+  .side nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  .side nav p { display: none; }
+  .side nav a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--pink); }
+}
+</style></head><body>
+<div class="shell">
+  <aside class="side">
+    <a class="brand" href="#home"><svg viewBox="0 0 120 120" aria-hidden="true"><rect x="18" y="68" width="8" height="18" rx="4" fill="#C4005E"/><rect x="94" y="68" width="8" height="18" rx="4" fill="#C4005E"/><rect x="26" y="50" width="68" height="56" rx="18" fill="#673888"/><path d="M30 48 L22 28 Q60 10 98 28 L90 48 Z" fill="#C4005E"/><rect x="20" y="44" width="80" height="11" rx="5.5" fill="#1A1110"/><circle cx="60" cy="32" r="7" fill="#FECD40"/><circle cx="46" cy="76" r="8" fill="#fff"/><circle cx="47.5" cy="77" r="3.5" fill="#1A1110"/><line x1="66" y1="64" x2="94" y2="58" stroke="#1A1110" stroke-width="3" stroke-linecap="round"/><circle cx="74" cy="76" r="9" fill="#1A1110"/><path d="M50 92 Q60 99 70 92" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>CAPTN</a>
+    <nav aria-label="Manual pages"><p>User manual</p><a href="#home" data-page="home">Home</a><a href="#installation" data-page="installation">Installation</a><a href="#create-pipelines" data-page="create-pipelines">Create pipelines</a></nav>
+  </aside>
+  <div>
+<main class="page wrap" id="page-home" data-page="home">
+  <header>
+    <span class="eyebrow">User manual · v0.2.7</span>
+    <h1>CAPTN</h1>
+    <p class="lede">CAPTN is the Software Factory: it runs AI coding tasks for you, each in its own terminal tab and its own Claude Code session. You stay <strong>near the loop, not inside it</strong>: start tasks, answer when a task needs you, validate the result.</p>
+  </header>
+  <div class="stack-y">
+    <h2>How it works</h2>
+    <div class="grid3">
+      <div class="q"><h3>Pipelines</h3><p>Each kind of task is a pipeline: an ordered list of steps, like "write a plan, build it, open a PR".</p></div>
+      <div class="q"><h3>Tasks</h3><p>One task is one run of a pipeline. It gets its own Claude session, and its own git worktree when the pipeline asks for one.</p></div>
+      <div class="q"><h3>The dashboard</h3><p>The board shows every task by column. It notifies you when a task waits for you, and you approve from there.</p></div>
+    </div>
+    <h2>Start here</h2>
+    <div class="grid2">
+      <a class="go" href="#installation"><strong>Installation</strong><span>Install CAPTN with one command and set up your first repository. About five minutes.</span></a>
+      <a class="go" href="#create-pipelines"><strong>Create pipelines</strong><span>Run pipelines, write your own steps and pipelines, and import or export them.</span></a>
+    </div>
+  </div>
+</main>
+<main class="page wrap" id="page-installation" data-page="installation" hidden>
+  <header>
+    <span class="eyebrow">User manual · v0.2.7</span>
+    <h1>Installation</h1>
+    <p class="lede">CAPTN runs each task in its own terminal tab and its own Claude Code session. The install takes about five minutes on macOS or Linux.</p>
+  </header>
+  <ol class="steps">
+    <li class="step">
+      <h2>Run the install script</h2>
+      <p>Open a terminal and run:</p>
+      <div class="term"><pre><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/Bwaim/SoftwareFactory/main/install.sh | sh</pre><button class="copy" data-cmd="curl -fsSL https://raw.githubusercontent.com/Bwaim/SoftwareFactory/main/install.sh | sh">Copy</button></div>
+      <p>The script asks you two things:</p>
+      <div class="qs">
+        <div class="q">
+          <h3>Which terminal tool to use</h3>
+          <ul class="plain">
+            <li><strong>Herdr</strong> is the default. It works on macOS and Linux.</li>
+            <li><strong>Warp with tmux</strong> works on macOS only.</li>
+            <li>If you have neither, pick one and the script installs it.</li>
+          </ul>
+        </div>
+        <div class="q">
+          <h3>Which missing tools to install</h3>
+          <ul class="plain">
+            <li>The script lists the tools you don't have yet. <code>[x]</code> means that it installs that tool.</li>
+            <li>Press <strong>Enter</strong> to install the selected tools. To change the selection, type numbers separated by spaces.</li>
+            <li>The Homebrew install asks for your password.</li>
+            <li>After <code>xcode-select --install</code>, finish the install in its window, then press Enter.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="tablebox">
+        <table>
+          <thead><tr><th>Tool</th><th>What it's for</th></tr></thead>
+          <tbody>
+            <tr><td>Xcode Command Line Tools</td><td>git (macOS)</td></tr>
+            <tr><td>Homebrew</td><td>installs the other tools</td></tr>
+            <tr><td>uv</td><td>runs the factory (Python)</td></tr>
+            <tr><td>Claude Code</td><td>runs each task</td></tr>
+            <tr><td>Herdr, or Warp + tmux</td><td>shows each task in a tab</td></tr>
+            <tr><td>gh / glab <span class="opt">optional</span></td><td>GitHub or GitLab steps</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The script then installs CAPTN in <code>~/.local/share/software-factory</code> and creates the <code>factory</code> command in <code>~/.local/bin</code>.</p>
+    </li>
+    <li class="step">
+      <h2>Fix your PATH <span class="tag">if asked</span></h2>
+      <p>The script never edits your shell files. At the end it may print one of these lines:</p>
+      <ul class="plain">
+        <li><em>Add ~/.local/bin to your PATH.</em> Add this line to <code>~/.zshrc</code>:</li>
+      </ul>
+      <div class="term"><pre>export PATH="$HOME/.local/bin:$PATH"</pre><button class="copy" data-cmd='export PATH="$HOME/.local/bin:$PATH"'>Copy</button></div>
+      <ul class="plain">
+        <li><em>Add this line to ~/.zprofile: eval "$(/opt/homebrew/bin/brew shellenv)"</em>. Copy that line into the file.</li>
+      </ul>
+      <p>Open a new terminal, then check that the command works:</p>
+      <div class="term"><pre><span class="p">$ </span>factory --version
+<span class="c">factory 0.2.7</span></pre><button class="copy" data-cmd="factory --version">Copy</button></div>
+    </li>
+    <li class="step">
+      <h2>Set up a repository</h2>
+      <p>In the repository where you want to use CAPTN, run:</p>
+      <div class="term"><pre><span class="p">$ </span>cd path/to/your/repo
+<span class="p">$ </span>factory init
+<span class="p">$ </span>factory dashboard</pre><button class="copy" data-cmd="factory init && factory dashboard">Copy</button></div>
+      <ul class="plain">
+        <li><code>factory init</code> creates the <code>.factory/</code> folder.</li>
+        <li><code>factory dashboard</code> opens the dashboard, where you launch and follow tasks. On macOS, the install also adds a <strong>CAPTN Dashboard</strong> app.</li>
+        <li>To add more repositories later, use <strong>+ Add a workspace</strong> in the workspace menu at the top left.</li>
+      </ul>
+      <p>Next: <a href="#create-pipelines">Create pipelines</a>.</p>
+    </li>
+    <li class="step">
+      <h2>Update later</h2>
+      <p>The dashboard shows an <strong>Update</strong> banner when a new version is out. You can also run the install command from step 1 again.</p>
+    </li>
+  </ol>
+  <section class="more">
+    <h2>Troubleshooting</h2>
+    <dl>
+      <div><dt>"uv is required" or "claude is required"</dt>
+        <dd>The install of that tool failed. Install it with <code>brew install uv</code> or <code>brew install --cask claude-code</code>, then run the script again.</dd></div>
+      <div><dt>"factory: command not found"</dt>
+        <dd><code>~/.local/bin</code> is not on your PATH (see step 2). If the link is missing, run <code>~/.local/share/software-factory/bin/factory link</code>.</dd></div>
+      <div><dt>You used the old Claude Code plugin</dt>
+        <dd>Uninstall it in Claude Code with <code>/plugin uninstall software-factory@software-factory</code>.</dd></div>
+      <div><dt>No notifications on macOS</dt>
+        <dd>Allow notifications from <strong>CAPTN Dashboard Notifier</strong> when macOS asks. If you missed the question, turn them on in System Settings → Notifications.</dd></div>
+      <div><dt>Is the terminal tool set up?</dt>
+        <dd>Run <code>factory terminal check</code>.</dd></div>
+    </dl>
+    <p class="note"><strong>Upgrading from 0.2.0 or older?</strong> Run the install command once more to get the dashboard's Update banner.</p>
+  </section>
+</main>
+<main class="page wrap" id="page-create-pipelines" data-page="create-pipelines" hidden>
+  <header>
+    <span class="eyebrow">User manual · v0.2.7</span>
+    <h1>Create pipelines</h1>
+    <p class="lede">A <strong>pipeline</strong> is one kind of task, for example "fix a ticket". It runs an ordered list of <strong>steps</strong>. Each step is one job: ask the agent something, run a command, or wait for you. Start with the ones you already have, then write your own and share them.</p>
+
+    <div class="flow" aria-label="The quick-task pipeline: three steps in order">
+      <div class="flow-head"><strong>quick-task</strong><span>the pipeline that ships with CAPTN</span></div>
+      <div class="track">
+        <div class="chip"><span class="k">ai step</span><b>get-user-request</b><small>Asks you what to change.</small></div>
+        <div class="chip"><span class="k">ai step</span><b>implement</b><small>The agent makes the change.</small></div>
+        <div class="chip"><span class="k">waits for you</span><b>user-validation</b><small>You approve or ask for changes.</small></div>
+      </div>
+      <p class="caption">One task is one run of a pipeline, in its own terminal tab and Claude session. A step's results, like the request file, pass to later steps as <strong>task keys</strong>.</p>
+    </div>
+  </header>
+
+  <ol class="steps">
+    <li class="step">
+      <h2>See what you have</h2>
+      <p>Open the dashboard and click the <strong>Pipelines</strong> tab, between Backlog and Settings. It lists the pipelines of the workspace, then its steps. Each row shows where the item comes from:</p>
+      <div class="tablebox">
+        <table>
+          <thead><tr><th>Label</th><th>Where the file lives</th><th>Who has it</th></tr></thead>
+          <tbody>
+            <tr><td>This workspace</td><td><code>.factory/pipelines/</code> and <code>.factory/steps/</code> in the repository</td><td>Everyone who clones the repository</td></tr>
+            <tr><td>Library</td><td>The library folder, if you set one at <code>factory init</code></td><td>All your repositories</td></tr>
+            <tr><td>Built-in</td><td>Inside CAPTN</td><td>Everyone</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>If two items have the same id, the one from this workspace wins over the Library, and the Library wins over the built-in one. From the terminal:</p>
+      <div class="term"><pre><span class="p">$ </span>factory pipeline list
+<span class="p">$ </span>factory step list</pre><button class="copy" data-cmd="factory pipeline list && factory step list">Copy</button></div>
+    </li>
+
+    <li class="step">
+      <h2>Run a pipeline</h2>
+      <ol class="plain">
+        <li>In the <strong>Tasks</strong> tab, click <strong>Launch</strong>.</li>
+        <li>Pick the pipeline, write what you want, and fill its inputs.</li>
+        <li>Click <strong>Check</strong>. It shows the task id and, for a pipeline with <code>worktree: true</code>, the branch. Missing inputs are red. Type a missing setting and click <strong>Save</strong>.</li>
+        <li>When the report says <em>Ready to launch.</em>, click <strong>Launch</strong>.</li>
+      </ol>
+      <p>The card moves from column to column as the steps run. When it turns amber, click it, read the result, and click <strong>Approve</strong>.</p>
+    </li>
+
+    <li class="step">
+      <h2>Add ready-made pipelines <span class="tag">optional</span></h2>
+      <p>The catalog has a full pipeline, <code>plan-and-build</code> (spec, plan, build, tests, commit, push, PR, review, QA), and steps such as <code>run-tests</code>, <code>commit</code>, <code>push</code> and <code>create-pr</code>. Installing one copies its files to this workspace or to your library.</p>
+      <div class="term"><pre><span class="p">$ </span>factory catalog list
+<span class="p">$ </span>factory catalog install plan-and-build --local --with-steps --dry-run
+<span class="p">$ </span>factory catalog install plan-and-build --local --with-steps</pre><button class="copy" data-cmd="factory catalog list">Copy</button></div>
+      <p>Use <code>--generic</code> instead of <code>--local</code> to put it in your library.</p>
+    </li>
+
+    <li class="step">
+      <h2>Write your own step</h2>
+      <p>Open the step form in the pipeline editor:</p>
+      <div class="term"><pre><span class="p">$ </span>factory step edit</pre><button class="copy" data-cmd="factory step edit">Copy</button></div>
+      <ul class="plain">
+        <li>Give it an id (lower case, digits, <code>-</code>), a description and a type: <strong>ai</strong> (a prompt for the agent), <strong>command</strong> (a shell command) or <strong>group</strong> (several steps).</li>
+        <li>Write the prompt. Click a key on the right to insert it, for example <code>{{spec}}</code>.</li>
+        <li>Add the <strong>outputs</strong> the step sets, so later steps can use them.</li>
+        <li>Click <strong>Preview</strong> to see what the agent will read. Choose local or generic, then <strong>Save</strong>.</li>
+      </ul>
+      <p>A step is a Markdown file. The settings are at the top, the prompt below. Here is the catalog's <code>write-plan</code> step:</p>
+      <p class="file">.factory/steps/write-plan.md</p>
+      <div class="term"><pre>---
+id: write-plan
+description: Write an implementation plan from the spec
+type: ai
+outputs:
+  plan:
+    type: file
+    description: The implementation plan
+done_when: The plan file is written and its path is saved.
+requires: [/superpowers:writing-plans]
+column: Plan
+---
+
+Run `/superpowers:writing-plans` on the spec file {{spec}}.
+Save the plan at the path printed by `factory artifact path plan.md`.</pre></div>
+      <p><code>requires</code> lists the skills and tools the step needs. When you import or install a step and one of them is missing, CAPTN warns you. To change a built-in step, select it in the editor and click <strong>Copy to local</strong>.</p>
+    </li>
+
+    <li class="step">
+      <h2>Build a pipeline</h2>
+      <div class="term"><pre><span class="p">$ </span>factory pipeline edit</pre><button class="copy" data-cmd="factory pipeline edit">Copy</button></div>
+      <p>You can also click <strong>Create a pipeline</strong> in the Launch form.</p>
+      <ul class="plain">
+        <li>Drag steps from the left into the middle, and drag them to change the order.</li>
+        <li>Click a step in the pipeline to see the keys available at that point.</li>
+        <li>The checks run while you edit. Warnings don't block the save, errors do.</li>
+        <li>To repeat a review until it's clean, click <strong>Edit</strong> on a step and set its loop: go back to an earlier step while a key is set, at most <em>n</em> times.</li>
+      </ul>
+      <p class="file">.factory/pipelines/fix-and-ship.yaml</p>
+      <div class="term"><pre>id: fix-and-ship
+description: Implement a change, test it, and open a PR
+worktree: true          <span class="c"># own branch and worktree; false = work in the folder</span>
+steps:
+  - get-user-request
+  - id: implement
+    with:               <span class="c"># settings for this use of the step</span>
+      request: Read the request with `factory state get request`.
+  - run-tests
+  - user-validation
+  - commit
+  - push
+  - create-pr</pre></div>
+      <p class="caption">An example. <code>run-tests</code>, <code>commit</code>, <code>push</code> and <code>create-pr</code> come from the catalog (step 3).</p>
+      <div class="term"><pre><span class="p">$ </span>factory pipeline check fix-and-ship</pre><button class="copy" data-cmd="factory pipeline check fix-and-ship">Copy</button></div>
+    </li>
+
+    <li class="step">
+      <h2>Import a pipeline or step</h2>
+      <p>A colleague sends you a bundle: one <code>&lt;id&gt;.factory.json</code> file. A pipeline bundle also holds the steps and scripts it needs, except built-in ones.</p>
+      <ol class="plain">
+        <li>Open the <strong>Pipelines</strong> tab.</li>
+        <li>Click <strong>Import pipeline</strong> or <strong>Import step</strong>, at the top right of its list, and choose the file.</li>
+        <li>If you already have one with that id, CAPTN asks for a <strong>new name</strong>. It suggests <code>&lt;id&gt;-2</code>.</li>
+        <li>The preview lists every file it will write, and marks the ones that run shell commands. Nothing is written yet.</li>
+        <li>Click <strong>Import</strong>. If some files exist and differ, the button says <strong>Replace and import</strong>.</li>
+      </ol>
+      <p>The dashboard imports into this workspace. To import into your library, use the terminal (below).</p>
+      <p class="note"><strong>Read before you import.</strong> Scripts and command steps in a bundle run on your machine. Check them in the preview, or with <code>factory import &lt;file&gt; --dry-run</code>, which shows their code.</p>
+    </li>
+
+    <li class="step">
+      <h2>Share yours</h2>
+      <p>In the <strong>Pipelines</strong> tab, click <strong>Export</strong> on the row. In the dashboard app, a panel asks where to save the file. In a browser, it downloads. Send the file to your colleague. Built-in items have no Export, because everyone already has them.</p>
+      <p>The pipeline editor has the same <strong>Export</strong> button, next to Save.</p>
+    </li>
+  </ol>
+
+  <section class="more">
+    <h2>From the terminal</h2>
+    <div class="term"><pre><span class="c"># Export</span>
+<span class="p">$ </span>factory export pipeline &lt;id&gt; --out &lt;id&gt;.factory.json
+<span class="p">$ </span>factory export step &lt;id&gt; --out &lt;id&gt;.factory.json
+
+<span class="c"># Import: preview first, then import</span>
+<span class="p">$ </span>factory import &lt;file&gt; --dry-run
+<span class="p">$ </span>factory import &lt;file&gt;               <span class="c"># into this workspace</span>
+<span class="p">$ </span>factory import &lt;file&gt; --generic     <span class="c"># into your library</span>
+<span class="p">$ </span>factory import &lt;file&gt; --replace     <span class="c"># replace files that differ</span></pre></div>
+    <p>Without <code>--out</code>, <code>factory export</code> prints the bundle, so you can paste it in Slack. <code>factory import -</code> reads it back from the clipboard: <code>pbpaste | factory import -</code>.</p>
+  </section>
+
+  <section class="more">
+    <h2>Troubleshooting</h2>
+    <dl>
+      <div><dt>"This file holds a step, not a pipeline"</dt>
+        <dd>You used the wrong button. Use <strong>Import step</strong> for a step bundle, and <strong>Import pipeline</strong> for a pipeline bundle.</dd></div>
+      <div><dt>The pipeline is listed as unavailable</dt>
+        <dd>It has <code>worktree: true</code>, and this workspace is not a git repository. Use a pipeline with <code>worktree: false</code>, or run <code>git init</code>.</dd></div>
+      <div><dt>The import says "Missing requirements"</dt>
+        <dd>Install what the step's <code>requires</code> line names. A name like <code>/superpowers:writing-plans</code> is a skill: install its plugin with <code>/plugin</code> in Claude Code. A plain name like <code>gh</code> is a terminal tool: <code>brew install gh</code>.</dd></div>
+      <div><dt>A step doesn't show in the editor</dt>
+        <dd>It may be hidden. Click <strong>Show hidden steps</strong>, or click <strong>Reload steps</strong> after you add a file by hand.</dd></div>
+      <div><dt>Is my pipeline valid?</dt>
+        <dd>Run <code>factory pipeline check &lt;id&gt;</code>. <code>factory pipeline keys &lt;id&gt;</code> lists the keys each step can use.</dd></div>
+    </dl>
+    <p class="caption">New to CAPTN? Install it first: <a href="#installation">Installation</a>.</p>
+  </section>
+</main>
+  </div>
+</div>
+<script>
+{
+  const pages = [...document.querySelectorAll('.page')];
+  const links = [...document.querySelectorAll('.side nav a')];
+  const names = { home: 'CAPTN user manual', installation: 'Installation · CAPTN user manual', 'create-pipelines': 'Create pipelines · CAPTN user manual' };
+  function show() {
+    const want = location.hash.slice(1);
+    const id = pages.some(p => p.dataset.page === want) ? want : 'home';
+    pages.forEach(p => { p.hidden = p.dataset.page !== id; });
+    links.forEach(a => { if (a.dataset.page === id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    document.title = names[id];
+    window.scrollTo(0, 0);
+  }
+  addEventListener('hashchange', show);
+  show();
+  document.querySelectorAll('.copy').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const text = btn.getAttribute('data-cmd');
+      function done(label) { btn.textContent = label; setTimeout(function () { btn.textContent = 'Copy'; }, 1500); }
+      function fallback() {
+        const pre = btn.parentElement.querySelector('pre');
+        const r = document.createRange(); r.selectNodeContents(pre);
+        const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+        done('Selected');
+      }
+      try { navigator.clipboard.writeText(text).then(function () { done('Copied'); }, fallback); } catch (e) { fallback(); }
+    });
+  });
+}
+</script>
+</body></html>
