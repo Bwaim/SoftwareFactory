@@ -31,12 +31,9 @@ STATIC = {
     "/static/addon-fit.js": ("vendor/xterm/addon-fit.js", "text/javascript; charset=utf-8"),
     "/static/addon-web-links.js": ("vendor/xterm/addon-web-links.js", "text/javascript; charset=utf-8"),
     "/static/themes.css": ("themes.css", "text/css; charset=utf-8"),
-    # The user manual, opened by the Help button. Its page loads its files by relative path, so it lives under /help/.
+    # The user manual, opened by the Help button.
     "/help/": ("manual/index.html", "text/html; charset=utf-8"),
-    "/help/captn-intro-poster.png": ("manual/captn-intro-poster.png", "image/png"),
-    "/help/captn-intro.mp4": ("manual/captn-intro.mp4", "video/mp4"),
 }
-RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 UPDATE_ALLOWED = ("/api/update/run", "/api/update/close", "/api/shutdown")
 UPDATE_RUNNING = "An update is running."
 
@@ -272,38 +269,6 @@ def make_handler(server):
             self.end_headers()
             self.wfile.write(data)
 
-        def static(self, rel, content_type):
-            """A file of the web folder. A video player asks for byte ranges (WebKit plays no video without them), so a
-            Range header gets 206 and its slice."""
-            file = WEB_DIR / rel
-            if not file.is_file():
-                return self.reply(404, {"error": "Not found."})
-            data = file.read_bytes()
-            m = RANGE.match(self.headers.get("Range") or "")
-            if not m or not (m.group(1) or m.group(2)):
-                return self.reply(200, data, content_type)
-            size = len(data)
-            if m.group(1):
-                start, end = int(m.group(1)), min(int(m.group(2) or size - 1), size - 1)
-            else:
-                start, end = max(size - int(m.group(2)), 0), size - 1
-            if start > end or start >= size:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{size}")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            part = data[start:end + 1]
-            self.send_response(206)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-            self.send_header("Content-Length", str(len(part)))
-            self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-            self.wfile.write(part)
-
         def stream(self, lines):
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
@@ -367,7 +332,8 @@ def make_handler(server):
                 self.end_headers()
                 return
             if method == "GET" and url.path in STATIC:
-                return self.static(*STATIC[url.path])
+                path, content_type = STATIC[url.path]
+                return self.reply(200, (WEB_DIR / path).read_bytes(), content_type)
             if not url.path.startswith("/api/"):
                 return self.reply(404, {"error": "Not found."})
             if not self.token_ok():
