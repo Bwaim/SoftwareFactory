@@ -123,8 +123,8 @@ def test_new_themes_use_the_approved_values():
     assert (m["bg"], m["accent"], m["accent-fg"], ml["accent"], ml["accent-fg"]) == ("#000000", "#FFFFFF", "#000000", "#000000", "#FFFFFF")
     assert (m["switch-track-off"], ml["switch-track-off"]) == ("#595959", "#8C8C8C")
     r, rl = b['[data-palette="retropunk"]'], b['[data-palette="retropunk"][data-theme="light"]']
-    # Walnut wood and copper.
-    assert (r["bg"], r["panel"], r["accent"], rl["bg"], rl["accent"]) == ("#160E0A", "#2B1D15", "#C8743F", "#E9D9C3", "#A44E1E")
+    # Copper refined: copper on graphite and off-white, teal links.
+    assert (r["bg"], r["panel"], r["accent"], r["link"], rl["bg"], rl["accent"], rl["link"]) == ("#171514", "#272422", "#D9824A", "#5FC2C0", "#F6F2ED", "#A8501E", "#11706E")
     w, wl = b['[data-palette="wachovsky"]'], b['[data-palette="wachovsky"][data-theme="light"]']
     assert (w["accent"], w["accent-fg"], wl["accent"]) == ("#2FB58A", "#06100D", "#177A5C")
 
