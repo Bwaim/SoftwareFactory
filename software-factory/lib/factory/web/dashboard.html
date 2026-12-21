@@ -1608,8 +1608,7 @@ function confirmScheduleDelete(row) {
     el("div", { class: "footer" }, closeButton("Cancel"),
       button("Delete", async () => { await api("/api/schedules/remove", { id: row.id }); closeModal(); await refresh(true); }, { cls: "danger" })));
 }
-/** The Schedule prompt: the Launch fields for one pipeline, plus days and a time. Save writes the file and turns it on here. */
-/** Name, days and time of a schedule: shared by the Schedule prompt and the Repeat switch of Launch and backlog. */
+/** Name, days and time of a schedule: shared by the Edit prompt and the Repeat switch of Launch and backlog. */
 function repeatFields(existing) {
   const name = el("input", { type: "text", placeholder: "For example: ADA – debt ticket" });
   name.value = existing ? existing.name : "";
@@ -1652,7 +1651,7 @@ async function saveSchedule(body, problem) {
   setView("tasks");
   await refresh(true);
 }
-/** The Schedule prompt: the Launch fields for one pipeline, plus days and a time. Save writes the file and turns it on here. */
+/** Edit a schedule from its card: the Launch fields of its pipeline, plus name, days and time. */
 async function openSchedule(pipelineId, existing) {
   const detail = await api(`/api/pipelines/${pipelineId}`);
   const specs = (detail.data && detail.data.inputs) || {};
@@ -1717,7 +1716,6 @@ function shareRow(kind, row) {
   if (status) text.append(el("div", { class: status.error ? "warning" : "muted", role: "status" }, status.text));
   for (const w of (status && status.warnings) || []) text.append(el("div", { class: "warning" }, "Warning: " + w));
   const actions = el("div", { class: "share-actions" });
-  if (kind === "pipeline") actions.append(button("Schedule", () => openSchedule(row.id), { cls: "primary" }));
   actions.append(button("Export", () => exportBundle(kind, row.id), { disabled: row.level === "builtin", hint: SHARE_KINDS[kind].builtin }));
   return el("div", { class: "card share-row", role: "listitem" }, text, actions);
 }

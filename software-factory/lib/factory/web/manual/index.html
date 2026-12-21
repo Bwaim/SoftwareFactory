@@ -377,9 +377,8 @@ steps:
     </li>
 
     <li class="step">
-      <h2>Schedule a pipeline</h2>
-      <p>For work that repeats, such as a weekly agent run, click <strong>Schedule</strong> on the pipeline's row in the <strong>Pipelines</strong> tab. Give the schedule a name, the description and inputs of each run, the days and a time, then click <strong>Save</strong>. It appears in the <strong>Scheduled</strong> column on the left of the board, with its next run.</p>
-      <p>You can also turn on <strong>Repeat on a schedule</strong> in <strong>Launch a task</strong> on the board, or in <strong>Add to the backlog</strong>. The form then asks for a name, days and a time, and <strong>Save schedule</strong> creates the schedule instead of launching now or adding to the backlog.</p>
+      <h2>Schedule a task</h2>
+      <p>For work that repeats, such as a weekly agent run, turn on <strong>Repeat on a schedule</strong> in <strong>Launch a task</strong> on the board, or in <strong>Add to the backlog</strong>. The form then asks for a name, days and a time. <strong>Save schedule</strong> creates the schedule instead of launching now or adding to the backlog. It appears in the <strong>Scheduled</strong> column on the left of the board, with its next run. Change it later with <strong>Edit</strong> in its card's menu.</p>
       <p>At that time, CAPTN launches a normal task, named after the description and the date. It runs only while CAPTN is running on your Mac. While a schedule is on, CAPTN keeps its local server running so the run is not missed. If CAPTN was closed, the missed run starts once when CAPTN starts. If the last run is still open, the next one is skipped.</p>
       <p>Schedules are stored in <code>.factory/schedules.yaml</code>, so the whole team can share them. Each one is off on a colleague's Mac until they turn on <strong>On this Mac</strong> on its card. Saving writes the file but does not commit it. CAPTN keeps <code>.factory/</code> out of git, so add the file once with <code>git add -f .factory/schedules.yaml</code>, then commit it like any change.</p>
     </li>

@@ -593,11 +593,11 @@ def js_function(name):
     return PAGE[start:end]
 
 
-def test_schedule_button_comes_before_export():
+def test_pipelines_tab_has_no_schedule_button():
+    # Tasks are scheduled, from Launch a task and Add to the backlog; pipelines are the tools that run them.
     row = js_function("shareRow")
-    assert 'button("Schedule"' in row and row.index('button("Schedule"') < row.index('button("Export"')
-    schedule = row[row.index('button("Schedule"'):row.index('button("Export"')]
-    assert 'cls: "primary"' in schedule and 'kind === "pipeline"' in row
+    assert 'button("Schedule"' not in row and "openSchedule" not in row
+    assert 'button("Export"' in row
 
 
 def test_scheduled_column_is_first_and_hideable():

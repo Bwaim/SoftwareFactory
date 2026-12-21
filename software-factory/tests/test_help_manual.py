@@ -36,5 +36,6 @@ def test_server_serves_the_manual_under_help(inited):
 
 def test_manual_explains_schedules():
     page = (MANUAL / "index.html").read_text()
-    for part in ("Schedule a pipeline", ".factory/schedules.yaml", "On this Mac", "does not commit", "git add -f", "factory schedule", "Repeat on a schedule"):
+    for part in ("Schedule a task", ".factory/schedules.yaml", "On this Mac", "does not commit", "git add -f", "factory schedule", "Repeat on a schedule"):
         assert part in page, part
+    assert "on the pipeline's row" not in page
