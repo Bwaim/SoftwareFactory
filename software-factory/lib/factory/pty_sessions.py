@@ -1,4 +1,5 @@
 import base64
+import re
 import fcntl
 import json
 import os
@@ -38,6 +39,42 @@ LAUNCHER = (
 )
 
 
+# DEC private modes a viewer must know to show the program right: the alternate screen, mouse tracking and its
+# encodings (the dashboard sends the wheel to the program only when tracking is on), and bracketed paste.
+REPLAY_MODES = (1049, 1047, 47, 9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016, 2004)
+# Modes on by default that a program may turn off: auto-wrap (herdr turns it off).
+REPLAY_OFF_MODES = (7,)
+DEC_MODE_RE = re.compile(rb"\x1b\[\?([0-9;]*)([hl])")
+CARRY_BYTES = 32
+
+
+class ModeTracker:
+    """Follows the modes in REPLAY_MODES through the output. A program sets them once at its start, so once that output
+    has left the replay buffer a new viewer gets them as a prefix instead."""
+
+    def __init__(self):
+        self.on = set()
+        self.off = set()
+        self.carry = b""
+
+    def feed(self, data):
+        text = self.carry + data
+        for params, final in DEC_MODE_RE.findall(text):
+            for p in params.split(b";"):
+                if p.isdigit() and int(p) in REPLAY_MODES:
+                    (self.on.add if final == b"h" else self.on.discard)(int(p))
+                elif p.isdigit() and int(p) in REPLAY_OFF_MODES:
+                    (self.off.discard if final == b"h" else self.off.add)(int(p))
+        # Keep an escape sequence cut at the end of this read for the next one.
+        tail = text[-CARRY_BYTES:]
+        esc = tail.rfind(b"\x1b")
+        self.carry = tail[esc:] if esc >= 0 and not DEC_MODE_RE.match(tail[esc:]) and not re.search(rb"[A-Za-z~]", tail[esc + 2:]) else b""
+
+    def prefix(self):
+        on = b"".join(b"\x1b[?%dh" % m for m in REPLAY_MODES if m in self.on)
+        return on + b"".join(b"\x1b[?%dl" % m for m in REPLAY_OFF_MODES if m in self.off)
+
+
 def check_size(cols, rows):
     if not (isinstance(cols, int) and isinstance(rows, int) and COLS[0] <= cols <= COLS[1] and ROWS[0] <= rows <= ROWS[1]):
         raise FactoryError(f"The terminal size must be {COLS[0]} to {COLS[1]} columns and {ROWS[0]} to {ROWS[1]} rows.")
@@ -70,6 +107,7 @@ class Session:
         self.master = master
         self.cond = threading.Condition()
         self.buffer = bytearray()
+        self.modes = ModeTracker()
         self.end = 0
         self.closed = False
         self.watchers = 0
@@ -89,6 +127,7 @@ class Session:
                     self.cond.notify_all()
                     return
                 self.buffer += data
+                self.modes.feed(data)
                 self.end += len(data)
                 del self.buffer[:max(0, len(self.buffer) - BUFFER_BYTES)]
                 self.cond.notify_all()
@@ -98,13 +137,16 @@ class Session:
         with self.cond:
             self.watchers += 1
             pos = self.end - len(self.buffer)
+            # The start of the output has left the buffer: replay the modes it set first.
+            prefix = self.modes.prefix() if pos > 0 else b""
         try:
             while True:
                 with self.cond:
                     if pos >= self.end and not self.closed:
                         self.cond.wait(HEARTBEAT_SECONDS)
                     start = self.end - len(self.buffer)
-                    chunk = bytes(self.buffer[max(pos, start) - start:])
+                    chunk = prefix + bytes(self.buffer[max(pos, start) - start:])
+                    prefix = b""
                     pos = self.end
                     closed = self.closed
                 if chunk:
