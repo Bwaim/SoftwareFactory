@@ -626,12 +626,37 @@ def test_schedule_card_parts():
 
 
 def test_schedule_prompt_fields():
-    prompt = js_function("openSchedule")
+    prompt = js_function("openSchedule") + js_function("repeatFields")
     for part in ('"Name"', '"Description"', "/api/pipelines/", '"Every day"', '"Weekdays"', 'type: "time"',
-                 "/api/schedules/save", "branch"):
+                 "saveSchedule(", "branchWarning("):
         assert part in prompt, part
     assert "SCHEDULE_DAYS" in prompt
 
 
 def test_board_survives_a_failing_schedules_request():
     assert 'api("/api/schedules", undefined, true).catch(() => [])' in js_function("loadBoard")
+
+
+def test_repeat_fields_are_shared():
+    fields = js_function("repeatFields")
+    for part in ("SCHEDULE_DAYS", '"Every day"', '"Weekdays"', 'type: "time"', '"Name"'):
+        assert part in fields, part
+    for fn in ("openSchedule", "openLaunch", "openAdd"):
+        assert "repeatFields(" in js_function(fn), fn
+
+
+def test_launch_form_can_repeat():
+    form = js_function("openLaunch")
+    for part in ("repeatSwitch(", "Save schedule", "saveSchedule("):
+        assert part in form, part
+
+
+def test_backlog_form_can_repeat():
+    form = js_function("openAdd")
+    for part in ("repeatSwitch(", "Save schedule", "saveSchedule(", "/api/pipelines/", "Choose a pipeline"):
+        assert part in form, part
+
+
+def test_save_schedule_and_repeat_switch():
+    assert "/api/schedules/save" in js_function("saveSchedule")
+    assert "Repeat on a schedule" in js_function("repeatSwitch")

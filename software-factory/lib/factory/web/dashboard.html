@@ -267,6 +267,7 @@ pre { white-space: pre-wrap; border: 1px solid var(--panel-line); border-radius:
 .card.schedule.off { opacity: 0.7; }
 .schedule-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
 .schedule-foot label { display: inline-flex; align-items: center; gap: 6px; }
+.repeat-switch { display: inline-flex; align-items: center; gap: 8px; margin: 4px 0; font-weight: 600; }
 .days { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .days .day { display: inline-flex; align-items: center; gap: 4px; }
 .warning { margin: 4px 0 0; color: var(--err); font-size: 12px; }
@@ -1474,8 +1475,23 @@ async function openLaunch(prefill) {
   description.addEventListener("input", invalidate);
   if (usable.length) await loadInputs();
   highlightNext();
+  // Repeat on a schedule: instead of launching now, save a schedule that launches it at its days and time.
+  const repeat = repeatFields(null);
+  const repeatBox = el("div", { hidden: "" }, repeat.node, el("p", { class: "muted" }, SCHEDULE_NOTE));
+  const problem = el("div");
+  const scheduleButton = button("Save schedule", () => {
+    const body = payload();
+    return saveSchedule({ name: repeat.name.value || body.description.split("\n")[0].slice(0, 60), pipeline: body.pipeline,
+      description: body.description, inputs: body.inputs, when: repeat.when() }, problem);
+  }, { cls: "primary" });
+  scheduleButton.hidden = true;
+  const repeatToggle = repeatSwitch((on) => {
+    repeatBox.hidden = !on; scheduleButton.hidden = !on; checkButton.hidden = on; launchButton.hidden = on; reportBox.hidden = on;
+  });
+  if (prefill.from_backlog) repeatToggle.node.hidden = true;
   openModal(prefill.from_backlog ? "Start from backlog" : "Launch a task", field("Pipeline", el("div", {}, select, reasonBox)), field("Description", description), inputsBox, reportBox,
-    el("div", { class: "footer" }, importButton, createPipelineButton, closeButton("Cancel"), checkButton, launchButton));
+    repeatToggle.node, repeatBox, problem,
+    el("div", { class: "footer" }, importButton, createPipelineButton, closeButton("Cancel"), checkButton, launchButton, scheduleButton));
 }
 
 async function openClean() {
@@ -1593,53 +1609,71 @@ function confirmScheduleDelete(row) {
       button("Delete", async () => { await api("/api/schedules/remove", { id: row.id }); closeModal(); await refresh(true); }, { cls: "danger" })));
 }
 /** The Schedule prompt: the Launch fields for one pipeline, plus days and a time. Save writes the file and turns it on here. */
-async function openSchedule(pipelineId, existing) {
-  const detail = await api(`/api/pipelines/${pipelineId}`);
-  const specs = (detail.data && detail.data.inputs) || {};
+/** Name, days and time of a schedule: shared by the Schedule prompt and the Repeat switch of Launch and backlog. */
+function repeatFields(existing) {
   const name = el("input", { type: "text", placeholder: "For example: ADA – debt ticket" });
   name.value = existing ? existing.name : "";
-  const description = el("textarea", { placeholder: "What should each run do?" });
-  description.value = existing ? existing.description : "";
-  const inputs = {};
-  const inputsBox = el("div");
-  for (const key of Object.keys(specs)) {
-    const spec = specs[key] || {};
-    const node = spec.type === "long-text" ? el("textarea", { rows: "4" }) : el("input", { type: "text" });
-    node.value = (existing && existing.inputs && existing.inputs[key]) || "";
-    inputs[key] = node;
-    inputsBox.append(field(key, el("div", {}, node, spec.description ? el("div", { class: "muted" }, spec.description) : "")));
-  }
-  const warn = "branch" in specs
-    ? el("p", { class: "warning" }, "This pipeline takes a branch: a fixed branch fails while the last run still uses it.") : "";
   const picked = new Set(existing ? existing.when.days : ["mon"]);
-  const dayBoxes = SCHEDULE_DAYS.map(([key, label]) => {
-    const box = el("input", { type: "checkbox", value: key, checked: picked.has(key) });
-    return el("label", { class: "day" }, box, " " + label);
-  });
-  const setDays = (keys) => { for (const l of dayBoxes) l.querySelector("input").checked = keys.includes(l.querySelector("input").value); };
-  const days = el("div", { class: "days" }, ...dayBoxes,
+  const boxes = SCHEDULE_DAYS.map(([key, label]) => el("input", { type: "checkbox", value: key, checked: picked.has(key), "aria-label": label }));
+  const setDays = (keys) => { for (const b of boxes) b.checked = keys.includes(b.value); };
+  const days = el("div", { class: "days" }, ...boxes.map((b, i) => el("label", { class: "day" }, b, " " + SCHEDULE_DAYS[i][1])),
     button("Every day", () => setDays(SCHEDULE_DAYS.map((d) => d[0]))),
     button("Weekdays", () => setDays(["mon", "tue", "wed", "thu", "fri"])));
   const time = el("input", { type: "time", value: existing ? existing.when.at : "09:00" });
+  return {
+    node: el("div", {}, field("Name", name), field("Days", days), field("Time", time)),
+    name,
+    when: () => ({ days: boxes.filter((b) => b.checked).map((b) => b.value), at: time.value }),
+  };
+}
+/** One field per pipeline input, prefilled from values. */
+function inputFields(specs, values) {
+  const nodes = {};
+  const box = el("div");
+  for (const key of Object.keys(specs || {})) {
+    const spec = specs[key] || {};
+    const node = spec.type === "long-text" ? el("textarea", { rows: "4" }) : el("input", { type: "text" });
+    node.value = (values && values[key]) || "";
+    nodes[key] = node;
+    box.append(field(key, el("div", {}, node, spec.description ? el("div", { class: "muted" }, spec.description) : "")));
+  }
+  return { box, values: () => Object.fromEntries(Object.entries(nodes).map(([k, n]) => [k, n.value])) };
+}
+function branchWarning(specs) {
+  return specs && "branch" in specs
+    ? el("p", { class: "warning" }, "This pipeline takes a branch: a fixed branch fails while the last run still uses it.") : "";
+}
+const SCHEDULE_NOTE = "Runs while CAPTN is running on this Mac. Saving writes .factory/schedules.yaml; commit it to share the schedule.";
+/** Save a schedule from any form: errors show in problem and keep the form open. */
+async function saveSchedule(body, problem) {
+  clear(problem);
+  try { await api("/api/schedules/save", body); } catch (e) { problem.append(el("p", { class: "warning" }, e.message)); return; }
+  closeModal();
+  setView("tasks");
+  await refresh(true);
+}
+/** The Schedule prompt: the Launch fields for one pipeline, plus days and a time. Save writes the file and turns it on here. */
+async function openSchedule(pipelineId, existing) {
+  const detail = await api(`/api/pipelines/${pipelineId}`);
+  const specs = (detail.data && detail.data.inputs) || {};
+  const repeat = repeatFields(existing);
+  const description = el("textarea", { placeholder: "What should each run do?" });
+  description.value = existing ? existing.description : "";
+  const inputs = inputFields(specs, existing && existing.inputs);
   const problem = el("div");
-  const save = button("Save", async () => {
-    const body = {
-      name: name.value, pipeline: pipelineId, description: description.value,
-      inputs: Object.fromEntries(Object.entries(inputs).map(([k, n]) => [k, n.value])),
-      when: { days: dayBoxes.map((l) => l.querySelector("input")).filter((b) => b.checked).map((b) => b.value), at: time.value },
-    };
-    if (existing) body.id = existing.id;
-    clear(problem);
-    try { await api("/api/schedules/save", body); } catch (e) { problem.append(el("p", { class: "warning" }, e.message)); return; }
-    closeModal();
-    setView("tasks");
-    await refresh(true);
-  }, { cls: "primary" });
+  const save = button("Save", () => saveSchedule({
+    ...(existing ? { id: existing.id } : {}),
+    name: repeat.name.value, pipeline: pipelineId, description: description.value, inputs: inputs.values(), when: repeat.when(),
+  }, problem), { cls: "primary" });
   openModal(existing ? `Edit the schedule of ${pipelineId}` : `Schedule ${pipelineId}`,
-    field("Name", name), field("Description", description), inputsBox, warn,
-    field("Days", days), field("Time", time),
-    el("p", { class: "muted" }, "Runs while CAPTN is running on this Mac. Saving writes .factory/schedules.yaml; commit it to share the schedule."),
-    problem, el("div", { class: "footer" }, closeButton("Cancel"), save));
+    field("Description", description), inputs.box, branchWarning(specs), repeat.node,
+    el("p", { class: "muted" }, SCHEDULE_NOTE), problem, el("div", { class: "footer" }, closeButton("Cancel"), save));
+}
+/** The Repeat switch of the Launch and backlog forms: on, it shows the schedule fields and swaps the main button. */
+function repeatSwitch(onChange) {
+  const box = el("input", { type: "checkbox", role: "switch" });
+  box.addEventListener("change", () => onChange(box.checked));
+  return { node: el("label", { class: "repeat-switch" }, box, " Repeat on a schedule"), box };
 }
 /** The tab lists the workspace's pipelines, then its steps: one row each with an Export button, and an Import button per list. */
 function pipelinesView() {
@@ -1817,14 +1851,47 @@ function openAdd() {
   const title = el("input", { type: "text" });
   const summary = el("textarea");
   const pipeline = el("input", { type: "text", placeholder: "optional" });
-  openModal("Add to the backlog", field("Title", title), field("Summary", summary), field("Pipeline", pipeline), el("div", { class: "footer" }, closeButton("Cancel"),
-    button("Add", async () => {
-      const body = { title: title.value, summary: summary.value };
-      if (pipeline.value.trim()) body.pipeline = pipeline.value.trim();
-      await api("/api/backlog/add", body);
-      closeModal();
-      await refresh(true);
-    }, { cls: "primary" })));
+  const add = button("Add", async () => {
+    const body = { title: title.value, summary: summary.value };
+    if (pipeline.value.trim()) body.pipeline = pipeline.value.trim();
+    await api("/api/backlog/add", body);
+    closeModal();
+    await refresh(true);
+  }, { cls: "primary" });
+  // Repeat on a schedule: the entry becomes a schedule of its pipeline instead of a backlog entry.
+  const repeat = repeatFields(null);
+  const inputsBox = el("div");
+  let inputs = inputFields({}, {});
+  const problem = el("div");
+  const repeatBox = el("div", { hidden: "" }, inputsBox, repeat.node, el("p", { class: "muted" }, SCHEDULE_NOTE));
+  async function loadInputs() {
+    clear(inputsBox);
+    inputs = inputFields({}, {});
+    const id = pipeline.value.trim();
+    if (!id) return;
+    try {
+      const detail = await api(`/api/pipelines/${id}`, undefined, true);
+      const specs = (detail.data && detail.data.inputs) || {};
+      inputs = inputFields(specs, {});
+      inputsBox.append(inputs.box, branchWarning(specs));
+    } catch (e) {}
+  }
+  const scheduleButton = button("Save schedule", () => {
+    clear(problem);
+    if (!pipeline.value.trim()) { problem.append(el("p", { class: "warning" }, "Choose a pipeline to repeat.")); return; }
+    const text = summary.value.trim() ? `${title.value}\n\n${summary.value}` : title.value;
+    return saveSchedule({ name: repeat.name.value || title.value, pipeline: pipeline.value.trim(), description: text,
+      inputs: inputs.values(), when: repeat.when() }, problem);
+  }, { cls: "primary" });
+  scheduleButton.hidden = true;
+  const repeatToggle = repeatSwitch(async (on) => {
+    repeatBox.hidden = !on; scheduleButton.hidden = !on; add.hidden = on;
+    pipeline.placeholder = on ? "required" : "optional";
+    if (on) await loadInputs();
+  });
+  pipeline.addEventListener("change", () => { if (repeatToggle.box.checked) loadInputs(); });
+  openModal("Add to the backlog", field("Title", title), field("Summary", summary), field("Pipeline", pipeline),
+    repeatToggle.node, repeatBox, problem, el("div", { class: "footer" }, closeButton("Cancel"), add, scheduleButton));
 }
 function openDelete(entry) {
   openModal("Delete from the backlog", el("p", {}, `Delete "${entry.title}"?`), el("div", { class: "footer" }, closeButton("Cancel"),
