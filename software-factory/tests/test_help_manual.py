@@ -32,3 +32,9 @@ def test_server_serves_the_manual_under_help(inited):
         assert res.status == 200 and res.getheader("Content-Type").startswith("text/html") and b"Create pipelines" in body
     finally:
         inited.factory("server", "stop", check=False)
+
+
+def test_manual_explains_schedules():
+    page = (MANUAL / "index.html").read_text()
+    for part in ("Schedule a pipeline", ".factory/schedules.yaml", "On this Mac", "does not commit", "git add -f", "factory schedule"):
+        assert part in page, part

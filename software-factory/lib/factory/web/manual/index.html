@@ -375,11 +375,24 @@ steps:
       <p>In the <strong>Pipelines</strong> tab, click <strong>Export</strong> on the row. In the dashboard app, a panel asks where to save the file. In a browser, it downloads. Send the file to your colleague. Built-in items have no Export, because everyone already has them.</p>
       <p>The pipeline editor has the same <strong>Export</strong> button, next to Save.</p>
     </li>
+
+    <li class="step">
+      <h2>Schedule a pipeline</h2>
+      <p>For work that repeats, such as a weekly agent run, click <strong>Schedule</strong> on the pipeline's row in the <strong>Pipelines</strong> tab. Give the schedule a name, the description and inputs of each run, the days and a time, then click <strong>Save</strong>. It appears in the <strong>Scheduled</strong> column on the left of the board, with its next run.</p>
+      <p>At that time, CAPTN launches a normal task, named after the description and the date. It runs only while CAPTN is running on your Mac. While a schedule is on, CAPTN keeps its local server running so the run is not missed. If CAPTN was closed, the missed run starts once when CAPTN starts. If the last run is still open, the next one is skipped.</p>
+      <p>Schedules are stored in <code>.factory/schedules.yaml</code>, so the whole team can share them. Each one is off on a colleague's Mac until they turn on <strong>On this Mac</strong> on its card. Saving writes the file but does not commit it. CAPTN keeps <code>.factory/</code> out of git, so add the file once with <code>git add -f .factory/schedules.yaml</code>, then commit it like any change.</p>
+    </li>
   </ol>
 
   <section class="more">
     <h2>From the terminal</h2>
-    <div class="term"><pre><span class="c"># Export</span>
+    <div class="term"><pre><span class="c"># Schedules: list them, turn one on or off here, or run one now</span>
+factory schedule list
+factory schedule enable &lt;id&gt;
+factory schedule disable &lt;id&gt;
+factory schedule run &lt;id&gt;
+
+<span class="c"># Export</span>
 <span class="p">$ </span>factory export pipeline &lt;id&gt; --out &lt;id&gt;.factory.json
 <span class="p">$ </span>factory export step &lt;id&gt; --out &lt;id&gt;.factory.json
 
