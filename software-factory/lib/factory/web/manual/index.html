@@ -124,7 +124,7 @@ dd code { color: var(--fg); }
 <div class="shell">
   <aside class="side">
     <a class="brand" href="#home"><svg viewBox="0 0 120 120" aria-hidden="true"><rect x="18" y="68" width="8" height="18" rx="4" fill="#C4005E"/><rect x="94" y="68" width="8" height="18" rx="4" fill="#C4005E"/><rect x="26" y="50" width="68" height="56" rx="18" fill="#673888"/><path d="M30 48 L22 28 Q60 10 98 28 L90 48 Z" fill="#C4005E"/><rect x="20" y="44" width="80" height="11" rx="5.5" fill="#1A1110"/><circle cx="60" cy="32" r="7" fill="#FECD40"/><circle cx="46" cy="76" r="8" fill="#fff"/><circle cx="47.5" cy="77" r="3.5" fill="#1A1110"/><line x1="66" y1="64" x2="94" y2="58" stroke="#1A1110" stroke-width="3" stroke-linecap="round"/><circle cx="74" cy="76" r="9" fill="#1A1110"/><path d="M50 92 Q60 99 70 92" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>CAPTN</a>
-    <nav aria-label="Manual pages"><p>User manual</p><a href="#home" data-page="home">Home</a><a href="#installation" data-page="installation">Installation</a><a href="#create-pipelines" data-page="create-pipelines">Create pipelines</a></nav>
+    <nav aria-label="Manual pages"><p>User manual</p><a href="#home" data-page="home">Home</a><a href="#installation" data-page="installation">Installation</a><a href="#create-pipelines" data-page="create-pipelines">Create pipelines</a><a href="#schedule-tasks" data-page="schedule-tasks">Schedule tasks</a></nav>
   </aside>
   <div>
 <main class="page wrap" id="page-home" data-page="home">
@@ -144,6 +144,7 @@ dd code { color: var(--fg); }
     <div class="grid2">
       <a class="go" href="#installation"><strong>Installation</strong><span>Install CAPTN with one command and set up your first repository. About five minutes.</span></a>
       <a class="go" href="#create-pipelines"><strong>Create pipelines</strong><span>Run pipelines, write your own steps and pipelines, and import or export them.</span></a>
+      <a class="go" href="#schedule-tasks"><strong>Schedule tasks</strong><span>Have CAPTN start a task by itself on chosen days, for work that repeats.</span></a>
     </div>
   </div>
 </main>
@@ -375,24 +376,11 @@ steps:
       <p>In the <strong>Pipelines</strong> tab, click <strong>Export</strong> on the row. In the dashboard app, a panel asks where to save the file. In a browser, it downloads. Send the file to your colleague. Built-in items have no Export, because everyone already has them.</p>
       <p>The pipeline editor has the same <strong>Export</strong> button, next to Save.</p>
     </li>
-
-    <li class="step">
-      <h2>Schedule a task</h2>
-      <p>For work that repeats, such as a weekly agent run, turn on <strong>Repeat on a schedule</strong> in <strong>Launch a task</strong> on the board, or in <strong>Add to the backlog</strong>. The form then asks for a name, days and a time. <strong>Save schedule</strong> creates the schedule instead of launching now or adding to the backlog. It appears in the <strong>Scheduled</strong> column on the left of the board, with its next run. Change it later with <strong>Edit</strong> in its card's menu.</p>
-      <p>At that time, CAPTN launches a normal task, named after the description and the date. It runs only while CAPTN is running on your Mac. While a schedule is on, CAPTN keeps its local server running so the run is not missed. If CAPTN was closed, the missed run starts once when CAPTN starts. If the last run is still open, the next one is skipped.</p>
-      <p>Schedules are stored in <code>.factory/schedules.yaml</code>, so the whole team can share them. Each one is off on a colleague's Mac until they turn on <strong>On this Mac</strong> on its card. Saving writes the file but does not commit it. CAPTN keeps <code>.factory/</code> out of git, so add the file once with <code>git add -f .factory/schedules.yaml</code>, then commit it like any change.</p>
-    </li>
   </ol>
 
   <section class="more">
     <h2>From the terminal</h2>
-    <div class="term"><pre><span class="c"># Schedules: list them, turn one on or off here, or run one now</span>
-factory schedule list
-factory schedule enable &lt;id&gt;
-factory schedule disable &lt;id&gt;
-factory schedule run &lt;id&gt;
-
-<span class="c"># Export</span>
+    <div class="term"><pre><span class="c"># Export</span>
 <span class="p">$ </span>factory export pipeline &lt;id&gt; --out &lt;id&gt;.factory.json
 <span class="p">$ </span>factory export step &lt;id&gt; --out &lt;id&gt;.factory.json
 
@@ -421,13 +409,111 @@ factory schedule run &lt;id&gt;
     <p class="caption">New to CAPTN? Install it first: <a href="#installation">Installation</a>.</p>
   </section>
 </main>
+<main class="page wrap" id="page-schedule-tasks" data-page="schedule-tasks" hidden>
+  <header>
+    <span class="eyebrow">User manual · v0.2.7</span>
+    <h1>Schedule tasks</h1>
+    <p class="lede">A <strong>schedule</strong> starts a task by itself on the days and at the time you choose. Use it for work that repeats, for example an agent that takes the next ticket of a debt epic every Monday morning. Each run is a normal task on the board, with its own terminal and Claude session.</p>
+
+    <div class="flow" aria-label="How a schedule works: three stages in order">
+      <div class="flow-head"><strong>A weekly schedule</strong><span>from saving it to a task on the board</span></div>
+      <div class="track">
+        <div class="chip"><span class="k">you</span><b>Save schedule</b><small>A pipeline, its inputs, days and a time.</small></div>
+        <div class="chip"><span class="k">board</span><b>Scheduled column</b><small>The card shows the next run.</small></div>
+        <div class="chip"><span class="k">at the time</span><b>A new task</b><small>CAPTN launches it, like Launch would.</small></div>
+      </div>
+      <p class="caption">Schedules run on your Mac, while CAPTN is running. Nothing runs in the cloud.</p>
+    </div>
+  </header>
+
+  <ol class="steps">
+    <li class="step">
+      <h2>Create a schedule from Launch</h2>
+      <p>On the board, click <strong>Launch</strong>. In <strong>Launch a task</strong>, choose the pipeline, write the description and fill in the inputs, as for a task you start now.</p>
+      <p>Turn on <strong>Repeat on a schedule</strong>. Give the schedule a <strong>Name</strong>, tick the <strong>Days</strong> (or click <strong>Every day</strong> or <strong>Weekdays</strong>) and set the <strong>Time</strong>. Then click <strong>Save schedule</strong>. Nothing starts now: the schedule appears in the <strong>Scheduled</strong> column, with its next run.</p>
+      <p class="note"><strong>The same inputs every time.</strong> Each run reuses the description and inputs you saved. If the pipeline takes a <code>branch</code>, a fixed branch name fails while last week's run still uses it; the form warns you.</p>
+    </li>
+
+    <li class="step">
+      <h2>Or from the backlog</h2>
+      <p>In the <strong>Backlog</strong> tab, click <strong>Add</strong>. In <strong>Add to the backlog</strong>, type the title, an optional summary and the <strong>Pipeline</strong>, then turn on <strong>Repeat on a schedule</strong>. The pipeline is then required, and its inputs appear for you to fill in. Set the name, days and time, and click <strong>Save schedule</strong>.</p>
+      <p>The schedule takes the place of a backlog entry. The title becomes its name, if you leave the name empty, and its description; the summary is added to the description.</p>
+    </li>
+
+    <li class="step">
+      <h2>Read its card</h2>
+      <p>The <strong>Scheduled</strong> column, on the left of the board, has one card per schedule. A card shows the name, the rule (for example <em>Mondays at 09:00</em>), the pipeline and the next run. After a run, it also shows the last result:</p>
+      <ul>
+        <li><strong>Last run</strong>: the task it started. Click it to open the task.</li>
+        <li><strong>Skipped: the last run is still open</strong>: the run before is not finished, so this one did not start.</li>
+        <li><strong>Failed</strong>: the run could not start, with the reason.</li>
+      </ul>
+      <p>You can hide the column with its button in the toolbar, like any other column.</p>
+    </li>
+
+    <li class="step">
+      <h2>What happens at the time</h2>
+      <p>At the time, CAPTN launches a normal task. Its description is the schedule's description with the date, for example <em>Work the next ticket of the debt epic (Dec 21)</em>, and it moves through the board like a task you launched.</p>
+      <ul>
+        <li>Schedules run only <strong>while CAPTN is running</strong> on your Mac, from the Dock app or the dashboard. While a schedule is on, CAPTN keeps its local server running so a run is not missed.</li>
+        <li>If your Mac was asleep, the run starts when it wakes up. If CAPTN was closed, the missed run starts once when CAPTN starts, however many runs were missed.</li>
+        <li>If the last run is still open, the next one is skipped, so a stuck task never piles up copies.</li>
+        <li>Turning a schedule on, or changing its days or time, never starts a run for a time already past.</li>
+      </ul>
+    </li>
+
+    <li class="step">
+      <h2>Pause, change or delete it</h2>
+      <p>The <strong>On this Mac</strong> switch on the card turns the schedule off or on, for your Mac only. Use it to pause a schedule without deleting it.</p>
+      <p>The <strong>⋯</strong> menu on the card has <strong>Edit</strong>, to change the name, description, inputs, days or time, and <strong>Delete</strong>. Deleting removes the schedule from the file, so it goes for everyone once you commit the change.</p>
+    </li>
+
+    <li class="step">
+      <h2>Share it with your team</h2>
+      <p>Schedules are stored in <code>.factory/schedules.yaml</code> in the repository, so colleagues get them when they pull. Each one is off on a colleague's Mac until they turn on <strong>On this Mac</strong> on its card.</p>
+      <p>Saving writes the file but does not commit it. CAPTN keeps <code>.factory/</code> out of git, so add the file once with <code>git add -f .factory/schedules.yaml</code>. After that, commit its changes like any other file.</p>
+      <p class="note"><strong>One Mac per schedule.</strong> If two people turn on the same schedule, both Macs launch it. Agree on who runs it.</p>
+    </li>
+  </ol>
+
+  <section class="more">
+    <h2>From the terminal</h2>
+    <div class="term"><pre><span class="c"># List the schedules of this repository, with their next run</span>
+<span class="p">$ </span>factory schedule list
+
+<span class="c"># Turn one on or off, on this Mac</span>
+<span class="p">$ </span>factory schedule enable &lt;id&gt;
+<span class="p">$ </span>factory schedule disable &lt;id&gt;
+
+<span class="c"># Start a run now, to try a schedule without waiting</span>
+<span class="p">$ </span>factory schedule run &lt;id&gt;</pre></div>
+    <p>The id is the name in lower case with dashes, for example <code>ada-debt-ticket</code>. <code>factory schedule list</code> shows it.</p>
+  </section>
+
+  <section class="more">
+    <h2>Troubleshooting</h2>
+    <dl>
+      <div><dt>Nothing ran at the time</dt>
+        <dd>Check that CAPTN was running and that <strong>On this Mac</strong> is on. The card's next run says when it will try. A run due while the Mac slept starts when it wakes.</dd></div>
+      <div><dt>"Skipped: the last run is still open"</dt>
+        <dd>The task from the run before is not finished. Finish it, or delete it from the board, and the next run starts as planned.</dd></div>
+      <div><dt>"Failed: …"</dt>
+        <dd>The message says why the task could not start. Often a required input is empty, the pipeline was renamed or removed, or a fixed branch is still in use. Fix it with <strong>Edit</strong>.</dd></div>
+      <div><dt>The card shows an error instead of a next run</dt>
+        <dd><code>.factory/schedules.yaml</code> has a mistake, for example a merge conflict or a typo from a hand edit. Fix the file; write times in quotes, like <code>at: "09:00"</code>.</dd></div>
+      <div><dt>My colleague doesn't see my schedule</dt>
+        <dd>The file is not committed yet. Add it once with <code>git add -f .factory/schedules.yaml</code>, commit and push.</dd></div>
+    </dl>
+    <p class="caption">To write the pipeline a schedule runs, see <a href="#create-pipelines">Create pipelines</a>.</p>
+  </section>
+</main>
   </div>
 </div>
 <script>
 {
   const pages = [...document.querySelectorAll('.page')];
   const links = [...document.querySelectorAll('.side nav a')];
-  const names = { home: 'CAPTN user manual', installation: 'Installation · CAPTN user manual', 'create-pipelines': 'Create pipelines · CAPTN user manual' };
+  const names = { home: 'CAPTN user manual', installation: 'Installation · CAPTN user manual', 'create-pipelines': 'Create pipelines · CAPTN user manual', 'schedule-tasks': 'Schedule tasks · CAPTN user manual' };
   function show() {
     const want = location.hash.slice(1);
     const id = pages.some(p => p.dataset.page === want) ? want : 'home';
