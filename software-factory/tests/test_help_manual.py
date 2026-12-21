@@ -56,3 +56,28 @@ def test_scheduling_lives_on_its_own_page():
     page = (MANUAL / "index.html").read_text()
     assert 'href="#schedule-tasks"' in page_section("home")
     assert "'schedule-tasks': 'Schedule tasks · CAPTN user manual'" in page
+
+
+def test_manual_follows_the_dashboard_theme():
+    page = (MANUAL / "index.html").read_text()
+    head = page[:page.index("</head>")]
+    assert '<link rel="stylesheet" href="/static/themes.css">' in head
+    assert 'localStorage.getItem("factory.theme")' in head and 'localStorage.getItem("factory.palette")' in head
+    assert "window.FACTORY_PREFS" in head
+    style = head[head.index("<style>"):head.index("</style>")]
+    import re
+    assert re.findall(r"#[0-9A-Fa-f]{3,8}\b", style) == [], "colours come from themes.css"
+    assert "prefers-color-scheme" not in style
+    logo = page[page.index("<svg", page.index('class="brand"')):page.index("</svg>", page.index('class="brand"'))]
+    assert 'fill="var(--bot-hat)"' in logo and 'fill="var(--bot-badge)"' in logo and "#" not in logo
+
+
+def test_server_hands_the_saved_theme_to_the_manual(inited):
+    import json
+    (inited.home / "dashboard-prefs.json").write_text(json.dumps({"factory.palette": "retropunk", "factory.theme": "light"}))
+    inited.factory("dashboard")
+    try:
+        _, body = get(info(inited.fdir), "/help/")
+        assert b'window.FACTORY_PREFS = {"factory.palette": "retropunk", "factory.theme": "light"}' in body
+    finally:
+        inited.factory("server", "stop", check=False)
