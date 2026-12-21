@@ -65,7 +65,7 @@ A schedule with no entry is off. Turning it on records the current time as `last
 It runs in the server, in `poll_one` for each workspace, after the engine poll. For each enabled schedule it computes the latest due time at or before now (the most recent day in `days` at `at`). If that is after `last_fired`:
 
 - If `last_task` still exists and is not finished, it does not launch: it sets `last_result: skipped` and `last_fired` to the due time. The card says the run was skipped because the last one is still open.
-- Otherwise it launches with `launch.launch(ctx, pipeline, description_with_date, inputs)` and records `last_fired`, `last_task` and `last_result: launched`. On a launch error it records `last_result: failed` with the message, and the card shows it.
+- Otherwise it launches with `launch.launch(ctx, pipeline, name_with_date, inputs)` and records `last_fired`, `last_task` and `last_result: launched`. On a launch error it records `last_result: failed` with the message, and the card shows it.
 
 Catching up comes for free: only the latest due time is compared, so after three missed Mondays it launches once. The server polls once right after it starts (today `poll_loop` waits one interval first), so catch-up is immediate. Firing is at most one poll interval late (the poll interval set in Settings).
 
@@ -73,7 +73,7 @@ Catching up comes for free: only the latest due time is compared, so after three
 
 **Inputs that cannot repeat (builder's call, approved by default).** The same inputs are reused on every run. A fixed `branch` input fails when last week's run still holds that branch; the run is recorded as `failed` with the launch error and the card shows it. The Schedule prompt warns when the pipeline has a `branch` input.
 
-The task title is the schedule's description with the date, for example *Work the next ticket of the debt epic (Dec 21)*, and the task id follows the usual unique-id rule.
+The task title is the schedule's name with the date, for example *ADA – debt ticket (Dec 21)*; the description is passed as the task's description, and the task id follows the usual unique-id rule.
 
 ### Dashboard
 
