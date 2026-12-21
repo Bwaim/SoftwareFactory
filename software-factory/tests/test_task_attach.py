@@ -316,3 +316,43 @@ def test_workspace_column_option_is_resizable_with_the_same_default():
 
 def test_selecting_a_task_keeps_its_board_column_in_view():
     assert "function revealTaskColumn" in PAGE and "revealTaskColumn(id);" in PAGE and "REVEAL_MARGIN" in PAGE
+
+
+# A new viewer of a long session must still know the terminal modes the program set at its start (the alternate
+# screen, mouse tracking for the wheel, bracketed paste), even after that output has left the replay buffer.
+
+MODES_THEN_NOISE = [sys.executable, "-c", (
+    "import sys\n"
+    "sys.stdout.write('\\x1b[?1049h\\x1b[?1000h\\x1b[?1002h\\x1b[?1006h\\x1b[?2004h\\x1b[?1002l')\n"
+    "sys.stdout.write('x' * 5000 + '\\nend-marker\\n')\n"
+    "sys.stdout.flush()\n"
+    "import time; time.sleep(30)\n"
+)]
+
+
+def test_a_new_viewer_gets_the_modes_set_before_the_replay(registry, monkeypatch):
+    monkeypatch.setattr(pty_sessions, "BUFFER_BYTES", 1024)
+    session, _ = registry.open("k", MODES_THEN_NOISE, 100, 30)
+    collect(session.stream(), "end-marker")
+    replay = collect(session.stream(), "end-marker")
+    head = replay[:replay.index("x")]
+    assert head == "\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[?2004h"
+
+
+def test_mode_tracker_follows_sets_resets_and_split_sequences():
+    t = pty_sessions.ModeTracker()
+    t.feed(b"abc\x1b[?1049h\x1b[?10")
+    t.feed(b"00;1006h noise \x1b[?1000l\x1b[?25l\x1b[?2004h")
+    assert t.prefix() == b"\x1b[?1049h\x1b[?1006h\x1b[?2004h"
+    t.feed(b"\x1b[?1049l")
+    assert t.prefix() == b"\x1b[?1006h\x1b[?2004h"
+    assert pty_sessions.ModeTracker().prefix() == b""
+
+
+def test_mode_tracker_replays_auto_wrap_turned_off():
+    # herdr turns auto-wrap off (it is on by default): a late viewer must turn it off too, or long lines wrap wrongly.
+    t = pty_sessions.ModeTracker()
+    t.feed(b"\x1b[?7l\x1b[?1049h")
+    assert t.prefix() == b"\x1b[?1049h\x1b[?7l"
+    t.feed(b"\x1b[?7h")
+    assert t.prefix() == b"\x1b[?1049h"
