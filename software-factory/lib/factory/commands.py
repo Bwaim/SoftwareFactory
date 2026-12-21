@@ -99,6 +99,11 @@ def register(sub, common):
     r = bs.add_parser("remove", parents=[common]); r.add_argument("id")
     m = bs.add_parser("move", parents=[common]); m.add_argument("id"); m.add_argument("--to", type=int, required=True)
     i = bs.add_parser("import", parents=[common]); i.add_argument("--file", default=None); i.add_argument("--dry-run", action="store_true")
+    p = sub.add_parser("schedule")
+    ss = p.add_subparsers(dest="action", required=True)
+    ss.add_parser("list", parents=[common])
+    for action in ("enable", "disable", "run"):
+        ss.add_parser(action, parents=[common]).add_argument("id")
     sub.add_parser("menu", parents=[common])
     p = sub.add_parser("migrate", parents=[common]); p.add_argument("--dry-run", action="store_true")
     sub.add_parser("serve", parents=[common])
@@ -679,6 +684,56 @@ def backlog_remove(args):
 def backlog_move(args):
     from . import backlog
     print_entries(backlog.move(ctx_of(args), args.id, args.to), args.json)
+
+
+@cli.command("schedule list")
+def schedule_list(args):
+    from datetime import datetime
+    from . import schedules
+    rows = schedules.rows(ctx_of(args), datetime.now())
+    if args.json:
+        cli.emit(rows, True)
+        return
+    if not rows:
+        print("No schedules.")
+    for r in rows:
+        if r["error"]:
+            print(f"{r['id']}: {r['error']}")
+        else:
+            on = "on" if r["enabled"] else "off"
+            print(f"{r['id']} ({on}): {r['name']}, {r['rule']}, pipeline {r['pipeline']}, next {r['next_run']}")
+
+
+def schedule_switch(args, enabled):
+    from datetime import datetime
+    from . import schedules
+    ctx = ctx_of(args)
+    schedules.find_def(ctx, args.id)
+    schedules.set_enabled(ctx, args.id, enabled, datetime.now())
+    print(f"Schedule {args.id} is {'on' if enabled else 'off'} on this machine.")
+
+
+@cli.command("schedule enable")
+def schedule_enable(args):
+    schedule_switch(args, True)
+
+
+@cli.command("schedule disable")
+def schedule_disable(args):
+    schedule_switch(args, False)
+
+
+@cli.command("schedule run")
+def schedule_run(args):
+    from datetime import datetime
+    from . import schedules
+    result = schedules.fire(ctx_of(args), args.id, datetime.now(), force=True)
+    if result.get("last_result") == "launched":
+        print(f"Launched {result['last_task']}.")
+    elif result.get("last_result") == "skipped":
+        raise FactoryError(f"Skipped: the last run, {result.get('last_task')}, is still open.")
+    else:
+        raise FactoryError(result.get("last_error") or "The run did not start.")
 
 
 @cli.command("backlog import")

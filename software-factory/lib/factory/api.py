@@ -559,6 +559,52 @@ def delete_task(server, query, body):
     return delete.delete(server.ctx, body["id"], body.get("confirm_unpushed") is True)
 
 
+def wake_poll(ws):
+    # A saved or enabled schedule is checked at once, not at the next poll.
+    owner = getattr(ws, "server", None)
+    if owner is not None and hasattr(owner, "reschedule"):
+        owner.reschedule()
+
+
+def schedule_row(ctx, sid):
+    from datetime import datetime
+    from . import schedules
+    return next(r for r in schedules.rows(ctx, datetime.now()) if r["id"] == sid)
+
+
+@route("GET", "/api/schedules")
+def schedules_list(server, query, body):
+    from datetime import datetime
+    from . import schedules
+    return schedules.rows(server.ctx, datetime.now())
+
+
+@route("POST", "/api/schedules/save")
+def schedules_save(server, query, body):
+    from datetime import datetime
+    from . import schedules
+    saved = schedules.save(server.ctx, body, datetime.now())
+    wake_poll(server)
+    return schedule_row(server.ctx, saved["id"])
+
+
+@route("POST", "/api/schedules/remove")
+def schedules_remove(server, query, body):
+    from . import schedules
+    schedules.remove(server.ctx, body.get("id"))
+    return {"removed": body.get("id")}
+
+
+@route("POST", "/api/schedules/enable")
+def schedules_enable(server, query, body):
+    from datetime import datetime
+    from . import schedules
+    schedules.find_def(server.ctx, body.get("id"))
+    schedules.set_enabled(server.ctx, body["id"], bool(body.get("enabled")), datetime.now())
+    wake_poll(server)
+    return schedule_row(server.ctx, body["id"])
+
+
 @route("GET", "/api/backlog")
 def backlog_list(server, query, body):
     from . import backlog
