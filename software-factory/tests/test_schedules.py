@@ -249,3 +249,37 @@ def test_force_runs_now(ctx, launches):
 
 def test_run_description():
     assert schedules.run_description("Work it", datetime(2026, 1, 5)) == "Work it (Jan 5)"
+
+
+# --- Final review fixes ---------------------------------------------------------------------------------------
+
+def test_unreadable_file_is_one_error_row(ctx, launches):
+    schedules.defs_path(ctx).write_text("schedules:\n<<<<<<< HEAD\n  - id: a\n")
+    rows = schedules.rows(ctx, MON_0901)
+    assert len(rows) == 1 and rows[0]["id"] is None and rows[0]["error"] and rows[0]["next_run"] is None
+    assert schedules.tick(ctx, MON_0901) == [] and launches == []
+
+
+def test_any_enabled_survives_an_unreadable_workspace(ctx, inited, launches):
+    from factory import workspaces
+    workspaces.register(ctx.main)
+    schedules.save(ctx, entry(), NOW)
+    schedules.defs_path(ctx).write_text("schedules: [\n")
+    assert schedules.any_enabled() is False
+
+
+def test_missing_required_input_is_refused(ctx, inited):
+    write_pipeline(inited.fdir, {"id": "needs", "inputs": {"epic": {"description": "Epic"}}, "steps": ["work"]})
+    with pytest.raises(FactoryError, match="epic"):
+        schedules.save(ctx, entry(pipeline="needs", inputs={}), NOW)
+    assert schedules.save(ctx, entry(pipeline="needs", inputs={"epic": "HT-1"}), NOW)["inputs"] == {"epic": "HT-1"}
+
+
+def test_editing_the_rule_never_fires_for_the_past(ctx, launches):
+    saved = schedules.save(ctx, entry(), NOW)
+    schedules.tick(ctx, MON_0901)
+    assert len(launches) == 1
+    wednesday = datetime(2026, 12, 23, 14, 0)
+    schedules.save(ctx, {**saved, "when": {"days": ["mon", "wed"], "at": "09:00"}}, wednesday)
+    schedules.tick(ctx, datetime(2026, 12, 23, 14, 1))
+    assert len(launches) == 1

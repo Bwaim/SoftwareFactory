@@ -56,7 +56,10 @@ def validate(ctx, entry):
     launch.check_arguments(description, inputs)
     if not description.strip():
         raise FactoryError("The description is empty.")
-    Registry.load(ctx).pipeline(entry.get("pipeline"))
+    pipeline = Registry.load(ctx).pipeline(entry.get("pipeline"))
+    missing = [k for k in pipeline.inputs if not str(inputs.get(k, "")).strip()]
+    if missing:
+        raise FactoryError(f"Fill in the input{'s' if len(missing) > 1 else ''} {', '.join(missing)}.")
     sid = entry.get("id")
     if sid is not None and (not isinstance(sid, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", sid)):
         raise FactoryError(f"The schedule id `{sid}` is not valid.")
@@ -72,8 +75,13 @@ def raw_entries(ctx):
 
 def list_defs(ctx):
     """Every definition as written, with "error" set instead of raising when one is not valid."""
+    try:
+        items = raw_entries(ctx)
+    except FactoryError as e:
+        # A file that does not parse (a merge conflict, a typo) is one error row: the board and the poll keep working.
+        return [{"id": None, "name": defs_path(ctx).name, "error": str(e)}]
     out = []
-    for item in raw_entries(ctx):
+    for item in items:
         row = dict(item) if isinstance(item, dict) else {"id": None}
         try:
             if not row.get("id"):
@@ -113,15 +121,25 @@ def save(ctx, entry, now):
     def put(items):
         ids = [i.get("id") for i in items if isinstance(i, dict)]
         if clean["id"] in ids:
-            items[ids.index(clean["id"])] = clean
+            index = ids.index(clean["id"])
+            changed[0] = items[index].get("when") != clean["when"]
+            items[index] = clean
             return False
         clean["id"] = unique_id(clean["id"] or launch.slugify(clean["name"]), set(ids))
         items.append(clean)
         return True
 
+    changed = [False]
     new = change_defs(ctx, put)
     if new:
         set_enabled(ctx, clean["id"], True, now)
+    elif changed[0]:
+        # A new rule never fires for the past, like turning a schedule on.
+        def bump(here):
+            mine = here.get(clean["id"])
+            if isinstance(mine, dict) and mine.get("enabled"):
+                mine["last_fired"] = max(mine.get("last_fired") or "", stamp(now))
+        update_machine_state(ctx, bump)
     return clean
 
 
@@ -281,9 +299,9 @@ def any_enabled():
     for w in workspaces.list_all():
         try:
             ctx = runtime.load(w["path"])
+            on = {sid for sid, s in (data.get(key(ctx)) or {}).items() if isinstance(s, dict) and s.get("enabled")}
+            if on and any(d["id"] in on for d in valid_defs(ctx)):
+                return True
         except Exception:
             continue
-        on = {sid for sid, s in (data.get(key(ctx)) or {}).items() if isinstance(s, dict) and s.get("enabled")}
-        if on and any(d["id"] in on for d in valid_defs(ctx)):
-            return True
     return False

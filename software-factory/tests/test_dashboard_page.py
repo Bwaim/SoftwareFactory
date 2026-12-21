@@ -631,3 +631,7 @@ def test_schedule_prompt_fields():
                  "/api/schedules/save", "branch"):
         assert part in prompt, part
     assert "SCHEDULE_DAYS" in prompt
+
+
+def test_board_survives_a_failing_schedules_request():
+    assert 'api("/api/schedules", undefined, true).catch(() => [])' in js_function("loadBoard")

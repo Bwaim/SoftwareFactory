@@ -721,7 +721,7 @@ function can(cap) { return state.info.adapter.ok && state.info.capabilities.incl
 async function loadBoard() {
   const ws = currentWorkspace();
   if (!ws || ws.error) return null;
-  const [info, tasks, backlog, schedules] = await Promise.all([api("/api/info", undefined, true), api("/api/tasks", undefined, true), api("/api/backlog", undefined, true), api("/api/schedules", undefined, true)]);
+  const [info, tasks, backlog, schedules] = await Promise.all([api("/api/info", undefined, true), api("/api/tasks", undefined, true), api("/api/backlog", undefined, true), api("/api/schedules", undefined, true).catch(() => [])]);
   return { info, tasks, backlog, schedules };
 }
 function serverUnreachable() { state.pollFailed = true; byId("offline").hidden = false; tellApp("unreachable"); }
@@ -1583,7 +1583,7 @@ function scheduleCard(row) {
   const more = el("details", { class: "more" }, el("summary", { "aria-label": "More actions" }, "⋯"),
     el("div", { class: "menu" },
       button("Edit", () => openSchedule(row.pipeline, row), { disabled: !!row.error }),
-      button("Delete", () => confirmScheduleDelete(row), { cls: "danger" })));
+      button("Delete", () => confirmScheduleDelete(row), { cls: "danger", disabled: !row.id })));
   card.append(el("div", { class: "schedule-foot" }, el("label", { for: id }, toggle, " On this Mac"), more));
   return card;
 }
