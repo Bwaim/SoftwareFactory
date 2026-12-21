@@ -24,15 +24,13 @@ SHARE_IMPORT_PATH = re.compile(r"^/api/w/[a-z0-9-]{1,40}/share/import(/dry-run)?
 SERVER_INFO_MODE = 0o600
 WEB_DIR = Path(__file__).resolve().parent / "web"
 START_WARNING = "Warning: the local server did not start, so done checks do not run. See {log}."
-PAGES = {"/editor": "editor.html", "/dashboard": "dashboard.html"}
+PAGES = {"/editor": "editor.html", "/dashboard": "dashboard.html", "/help/": "manual/index.html"}
 STATIC = {
     "/static/xterm.js": ("vendor/xterm/xterm.js", "text/javascript; charset=utf-8"),
     "/static/xterm.css": ("vendor/xterm/xterm.css", "text/css; charset=utf-8"),
     "/static/addon-fit.js": ("vendor/xterm/addon-fit.js", "text/javascript; charset=utf-8"),
     "/static/addon-web-links.js": ("vendor/xterm/addon-web-links.js", "text/javascript; charset=utf-8"),
     "/static/themes.css": ("themes.css", "text/css; charset=utf-8"),
-    # The user manual, opened by the Help button.
-    "/help/": ("manual/index.html", "text/html; charset=utf-8"),
 }
 UPDATE_ALLOWED = ("/api/update/run", "/api/update/close", "/api/shutdown")
 UPDATE_RUNNING = "An update is running."
