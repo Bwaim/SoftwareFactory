@@ -163,7 +163,16 @@ class Server:
     def should_stop(self):
         if self.updater.ended() or (self.replaced() and not self.updater.holds()):
             return True
-        return time.time() - self.last > IDLE_SECONDS and not self.waiting()
+        return time.time() - self.last > IDLE_SECONDS and not self.waiting() and not self.scheduled()
+
+    def scheduled(self):
+        # An enabled schedule keeps the server up, so its run fires while the Mac is awake.
+        from . import schedules
+        try:
+            return schedules.any_enabled()
+        except Exception as e:
+            log(f"schedule check failed: {e}")
+            return False
 
     def watch_idle(self):
         while True:
@@ -178,7 +187,15 @@ class Server:
                 return
 
     def poll_loop(self):
+        first = True
         while True:
+            if first:
+                # Poll once at start, so schedules missed while the server was down catch up right away.
+                first = False
+                try:
+                    self.poll_all()
+                except UpdateRunning:
+                    pass
             interval = poll_interval()
             self.next_poll = time.time() + interval
             if self.wake.wait(interval):
@@ -228,13 +245,16 @@ class Server:
                 self.poll_one(ws)
 
     def poll_one(self, ws):
-        from . import engine, rename
+        from datetime import datetime
+
+        from . import engine, rename, schedules
         if ws.error:
             log(f"poll failed for {ws.id}: {ws.error}")
             return
         try:
             engine.poll(ws.ctx)
             rename.apply_all_pending(ws.ctx)
+            schedules.tick(ws.ctx, datetime.now())
         except Exception as e:
             log(f"poll failed for {ws.id}: {e}")
 

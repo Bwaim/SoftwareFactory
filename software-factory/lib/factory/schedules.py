@@ -217,3 +217,73 @@ def rows(ctx, now):
                     "last_fired": mine.get("last_fired"), "last_task": mine.get("last_task"),
                     "last_result": mine.get("last_result"), "last_error": mine.get("last_error")})
     return out
+
+
+# --- Firing --------------------------------------------------------------------------------------------------
+
+def run_description(description, day):
+    return f"{description} ({day.strftime('%b')} {day.day})"
+
+
+def still_open(ctx, tid):
+    from . import state
+    if not tid:
+        return False
+    try:
+        return state.load(ctx, tid).get("status") != "finished"
+    except FactoryError:
+        return False
+
+
+def find_def(ctx, sid):
+    for d in valid_defs(ctx):
+        if d["id"] == sid:
+            return d
+    raise FactoryError(f"No valid schedule with id `{sid}`.")
+
+
+def fire(ctx, sid, now, force=False):
+    """Launch one schedule if it is due (or now, with force) and record the result on this machine."""
+    from . import launch
+    definition = find_def(ctx, sid)
+    mine = machine_state(ctx).get(sid) or {}
+    due = now if force else latest_due(definition["when"], now)
+    if not force:
+        if not mine.get("enabled") or due is None or stamp(due) <= (mine.get("last_fired") or ""):
+            return dict(mine)
+    result = {"last_fired": stamp(due), "last_error": None}
+    if still_open(ctx, mine.get("last_task")):
+        result["last_result"] = "skipped"
+    else:
+        try:
+            task = launch.launch(ctx, definition["pipeline"], run_description(definition["description"], due), definition["inputs"])
+            result.update(last_result="launched", last_task=task["id"])
+        except Exception as e:
+            result.update(last_result="failed", last_error=str(e))
+
+    def record(here):
+        entry = here.setdefault(sid, {"enabled": False, "last_task": None})
+        entry.update(result)
+        return dict(entry)
+    return update_machine_state(ctx, record)
+
+
+def tick(ctx, now):
+    """Fire every enabled, valid schedule of one workspace that is due."""
+    here = machine_state(ctx)
+    return [fire(ctx, d["id"], now) for d in valid_defs(ctx) if (here.get(d["id"]) or {}).get("enabled")]
+
+
+def any_enabled():
+    """True when a registered workspace has a schedule turned on here that is still a valid definition."""
+    from . import runtime
+    data = fsio.read_json(state_path(), {}) or {}
+    for w in workspaces.list_all():
+        try:
+            ctx = runtime.load(w["path"])
+        except Exception:
+            continue
+        on = {sid for sid, s in (data.get(key(ctx)) or {}).items() if isinstance(s, dict) and s.get("enabled")}
+        if on and any(d["id"] in on for d in valid_defs(ctx)):
+            return True
+    return False
