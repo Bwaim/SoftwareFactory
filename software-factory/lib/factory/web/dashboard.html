@@ -263,6 +263,12 @@ pre { white-space: pre-wrap; border: 1px solid var(--panel-line); border-radius:
 #modal h4 { margin: 20px 0 4px; font-size: 13px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-strong); }
 #modal h4:first-child { margin-top: 0; }
 .row.marked code { text-decoration: line-through; color: var(--muted); }
+.share-actions { display: flex; gap: 8px; align-items: center; flex: none; }
+.card.schedule.off { opacity: 0.7; }
+.schedule-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.schedule-foot label { display: inline-flex; align-items: center; gap: 6px; }
+.days { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.days .day { display: inline-flex; align-items: center; gap: 4px; }
 .warning { margin: 4px 0 0; color: var(--err); font-size: 12px; }
 .report { border: 1px solid var(--panel-line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; background: var(--panel); }
 .report .bad { color: var(--err); }
@@ -482,7 +488,7 @@ const WORKSPACE_LAYOUTS = [
 ];
 const GLOBAL_API = /^\/api\/(ping|shutdown|jobs\/|workspaces|host|server-settings|update)/;
 const ADAPTER_BUTTONS = "Needs the terminal adapter. See the banner.";
-const state = { generation: 0, view: "tasks", ws: new URLSearchParams(location.search).get("ws"), workspaces: [], renaming: null, staleGen: null, info: emptyInfo(), tasks: [], backlog: [], hidden: loadHidden(new URLSearchParams(location.search).get("ws")), pausing: new Set(), checking: new Set(), deliveryErrors: new Map(), dragging: false, dragId: null, lastKey: null, modalStart: new WeakMap(), pollFailed: false, removed: new Set(), detail: null, panel: { details: loadFlag(DETAILS_KEY, true), workspaces: loadFlag("factory.workspaces", true) } };
+const state = { generation: 0, view: "tasks", ws: new URLSearchParams(location.search).get("ws"), workspaces: [], renaming: null, staleGen: null, info: emptyInfo(), tasks: [], backlog: [], schedules: [], hidden: loadHidden(new URLSearchParams(location.search).get("ws")), pausing: new Set(), checking: new Set(), deliveryErrors: new Map(), dragging: false, dragId: null, lastKey: null, modalStart: new WeakMap(), pollFailed: false, removed: new Set(), detail: null, panel: { details: loadFlag(DETAILS_KEY, true), workspaces: loadFlag("factory.workspaces", true) } };
 const byId = (id) => document.getElementById(id);
 function tellApp(msg) { window.webkit?.messageHandlers?.captn?.postMessage(msg); }
 function emptyInfo() { return { columns: [], ticket_url: "", adapter: { ok: true, message: "" }, capabilities: [] }; }
@@ -617,7 +623,7 @@ function pickWorkspace() {
 function setWorkspace(id) {
   const switched = id !== state.ws;
   if (switched) state.detail = null;
-  Object.assign(state, { generation: state.generation + 1, ws: id, hidden: loadHidden(id), pausing: new Set(), checking: new Set(), deliveryErrors: new Map(), removed: new Set(), renaming: null, info: emptyInfo(), tasks: [], backlog: [] });
+  Object.assign(state, { generation: state.generation + 1, ws: id, hidden: loadHidden(id), pausing: new Set(), checking: new Set(), deliveryErrors: new Map(), removed: new Set(), renaming: null, info: emptyInfo(), tasks: [], backlog: [], schedules: [] });
   if (id) { try { prefSet(WORKSPACE_KEY, id); } catch (e) {} }
   const url = new URL(location.href);
   if (id) url.searchParams.set("ws", id); else url.searchParams.delete("ws");
@@ -715,8 +721,8 @@ function can(cap) { return state.info.adapter.ok && state.info.capabilities.incl
 async function loadBoard() {
   const ws = currentWorkspace();
   if (!ws || ws.error) return null;
-  const [info, tasks, backlog] = await Promise.all([api("/api/info", undefined, true), api("/api/tasks", undefined, true), api("/api/backlog", undefined, true)]);
-  return { info, tasks, backlog };
+  const [info, tasks, backlog, schedules] = await Promise.all([api("/api/info", undefined, true), api("/api/tasks", undefined, true), api("/api/backlog", undefined, true), api("/api/schedules", undefined, true)]);
+  return { info, tasks, backlog, schedules };
 }
 function serverUnreachable() { state.pollFailed = true; byId("offline").hidden = false; tellApp("unreachable"); }
 async function pingServer() {
@@ -738,9 +744,9 @@ async function refresh(force) {
     tellApp("reachable");
     const key = JSON.stringify([state.workspaces, state.ws, board, Math.floor(Date.now() / 60000)]);
     const changed = key !== state.lastKey;
-    const { info, tasks, backlog } = board || { info: emptyInfo(), tasks: [], backlog: [] };
+    const { info, tasks, backlog, schedules } = board || { info: emptyInfo(), tasks: [], backlog: [], schedules: [] };
     for (const id of [...state.removed]) if (!tasks.some((x) => x.id === id)) state.removed.delete(id);
-    Object.assign(state, { info, tasks: tasks.filter((x) => !state.removed.has(x.id)), backlog, lastKey: key });
+    Object.assign(state, { info, tasks: tasks.filter((x) => !state.removed.has(x.id)), backlog, schedules: schedules || [], lastKey: key });
     updateTitle();
     const reselected = ensureSelection();
     if (!reselected && state.detail && force) loadDetail();
@@ -1103,14 +1109,17 @@ function emptyBoard() {
 }
 function tasksView() {
   const root = el("div");
-  if (!state.tasks.some((x) => !state.removed.has(x.id))) { root.append(emptyBoard()); return root; }
+  if (!state.tasks.some((x) => !state.removed.has(x.id)) && !state.schedules.length) { root.append(emptyBoard()); return root; }
   const toolbar = el("div", { class: "toolbar" });
   toolbar.append(launchButton("Launch"), el("span", { class: "muted" }, "Columns"));
+  if (state.schedules.length) toolbar.append(button(SCHEDULED, () => toggleColumn(SCHEDULED), { cls: "toggle" + (state.hidden.includes(SCHEDULED) ? " off" : "") }));
   for (const name of allColumns()) {
     const off = state.hidden.includes(name);
     toolbar.append(button(name, () => toggleColumn(name), { cls: "toggle" + (off ? " off" : "") }));
   }
   const board = el("div", { class: "board" });
+  // The Scheduled column comes first, only when the workspace has schedules, and hides like any column.
+  if (state.schedules.length && !state.hidden.includes("Scheduled")) board.append(scheduledColumn());
   for (const name of allColumns()) {
     if (state.hidden.includes(name)) continue;
     const tasks = state.tasks.filter((x) => !state.removed.has(x.id) && columnOf(x) === name);
@@ -1537,6 +1546,101 @@ const SHARE_KINDS = {
   step: { list: "steps", api: "/api/steps", title: "Steps", none: "This workspace has no step.", builtin: "Built-in steps cannot be exported: everyone already has them." },
 };
 const SHARE_ID = /^[a-z][a-z0-9_-]*$/;
+/* Schedules: saved launches that the local server starts at their time, while CAPTN runs.
+   Definitions live in .factory/schedules.yaml; "On this Mac" says whether this machine runs one. */
+const SCHEDULED = "Scheduled";
+const SCHEDULE_DAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+function scheduledColumn() {
+  const head = el("h3", {}, el("span", {}, SCHEDULED), el("span", { class: "side" }, el("span", { class: "count" }, state.schedules.length)));
+  const col = el("section", { class: "column scheduled", "aria-label": SCHEDULED }, head);
+  for (const row of state.schedules) col.append(scheduleCard(row));
+  return col;
+}
+function whenText(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+function scheduleCard(row) {
+  const card = el("div", { class: "card schedule" + (row.enabled ? "" : " off") });
+  card.append(el("div", { class: "title" }, row.name || row.id));
+  if (row.error) {
+    card.append(el("div", { class: "warning" }, row.error));
+  } else {
+    card.append(el("div", { class: "muted" }, `${row.rule} · ${row.pipeline}`));
+    card.append(el("div", { class: "muted" }, row.enabled ? `Next: ${whenText(row.next_run)}` : "Off on this Mac"));
+  }
+  if (row.last_result === "launched" && row.last_task) {
+    card.append(el("div", { class: "muted" }, "Last run: ", el("button", { class: "link", type: "button", onclick: () => { setView("tasks"); selectTask(row.last_task); } }, row.last_task)));
+  } else if (row.last_result === "skipped") {
+    card.append(el("div", { class: "muted" }, "Skipped: the last run is still open."));
+  } else if (row.last_result === "failed") {
+    card.append(el("div", { class: "warning" }, `Failed: ${row.last_error || "the run did not start."}`));
+  }
+  const id = `schedule-on-${row.id}`;
+  const toggle = el("input", { type: "checkbox", role: "switch", id, checked: row.enabled, disabled: !!row.error,
+    onchange: action(() => api("/api/schedules/enable", { id: row.id, enabled: toggle.checked })) });
+  const more = el("details", { class: "more" }, el("summary", { "aria-label": "More actions" }, "⋯"),
+    el("div", { class: "menu" },
+      button("Edit", () => openSchedule(row.pipeline, row), { disabled: !!row.error }),
+      button("Delete", () => confirmScheduleDelete(row), { cls: "danger" })));
+  card.append(el("div", { class: "schedule-foot" }, el("label", { for: id }, toggle, " On this Mac"), more));
+  return card;
+}
+function confirmScheduleDelete(row) {
+  openModal("Delete the schedule", el("p", {}, `Delete "${row.name || row.id}"? It is removed from .factory/schedules.yaml for everyone who pulls the change.`),
+    el("div", { class: "footer" }, closeButton("Cancel"),
+      button("Delete", async () => { await api("/api/schedules/remove", { id: row.id }); closeModal(); await refresh(true); }, { cls: "danger" })));
+}
+/** The Schedule prompt: the Launch fields for one pipeline, plus days and a time. Save writes the file and turns it on here. */
+async function openSchedule(pipelineId, existing) {
+  const detail = await api(`/api/pipelines/${pipelineId}`);
+  const specs = (detail.data && detail.data.inputs) || {};
+  const name = el("input", { type: "text", placeholder: "For example: ADA – debt ticket" });
+  name.value = existing ? existing.name : "";
+  const description = el("textarea", { placeholder: "What should each run do?" });
+  description.value = existing ? existing.description : "";
+  const inputs = {};
+  const inputsBox = el("div");
+  for (const key of Object.keys(specs)) {
+    const spec = specs[key] || {};
+    const node = spec.type === "long-text" ? el("textarea", { rows: "4" }) : el("input", { type: "text" });
+    node.value = (existing && existing.inputs && existing.inputs[key]) || "";
+    inputs[key] = node;
+    inputsBox.append(field(key, el("div", {}, node, spec.description ? el("div", { class: "muted" }, spec.description) : "")));
+  }
+  const warn = "branch" in specs
+    ? el("p", { class: "warning" }, "This pipeline takes a branch: a fixed branch fails while the last run still uses it.") : "";
+  const picked = new Set(existing ? existing.when.days : ["mon"]);
+  const dayBoxes = SCHEDULE_DAYS.map(([key, label]) => {
+    const box = el("input", { type: "checkbox", value: key, checked: picked.has(key) });
+    return el("label", { class: "day" }, box, " " + label);
+  });
+  const setDays = (keys) => { for (const l of dayBoxes) l.querySelector("input").checked = keys.includes(l.querySelector("input").value); };
+  const days = el("div", { class: "days" }, ...dayBoxes,
+    button("Every day", () => setDays(SCHEDULE_DAYS.map((d) => d[0]))),
+    button("Weekdays", () => setDays(["mon", "tue", "wed", "thu", "fri"])));
+  const time = el("input", { type: "time", value: existing ? existing.when.at : "09:00" });
+  const problem = el("div");
+  const save = button("Save", async () => {
+    const body = {
+      name: name.value, pipeline: pipelineId, description: description.value,
+      inputs: Object.fromEntries(Object.entries(inputs).map(([k, n]) => [k, n.value])),
+      when: { days: dayBoxes.map((l) => l.querySelector("input")).filter((b) => b.checked).map((b) => b.value), at: time.value },
+    };
+    if (existing) body.id = existing.id;
+    clear(problem);
+    try { await api("/api/schedules/save", body); } catch (e) { problem.append(el("p", { class: "warning" }, e.message)); return; }
+    closeModal();
+    setView("tasks");
+    await refresh(true);
+  }, { cls: "primary" });
+  openModal(existing ? `Edit the schedule of ${pipelineId}` : `Schedule ${pipelineId}`,
+    field("Name", name), field("Description", description), inputsBox, warn,
+    field("Days", days), field("Time", time),
+    el("p", { class: "muted" }, "Runs while CAPTN is running on this Mac. Saving writes .factory/schedules.yaml; commit it to share the schedule."),
+    problem, el("div", { class: "footer" }, closeButton("Cancel"), save));
+}
 /** The tab lists the workspace's pipelines, then its steps: one row each with an Export button, and an Import button per list. */
 function pipelinesView() {
   const root = el("div", { class: "share-page" });
@@ -1578,8 +1682,10 @@ function shareRow(kind, row) {
   if (row.description) text.append(el("div", { class: "muted" }, row.description));
   if (status) text.append(el("div", { class: status.error ? "warning" : "muted", role: "status" }, status.text));
   for (const w of (status && status.warnings) || []) text.append(el("div", { class: "warning" }, "Warning: " + w));
-  return el("div", { class: "card share-row", role: "listitem" }, text,
-    button("Export", () => exportBundle(kind, row.id), { disabled: row.level === "builtin", hint: SHARE_KINDS[kind].builtin }));
+  const actions = el("div", { class: "share-actions" });
+  if (kind === "pipeline") actions.append(button("Schedule", () => openSchedule(row.id), { cls: "primary" }));
+  actions.append(button("Export", () => exportBundle(kind, row.id), { disabled: row.level === "builtin", hint: SHARE_KINDS[kind].builtin }));
+  return el("div", { class: "card share-row", role: "listitem" }, text, actions);
 }
 async function exportBundle(kind, id) {
   let status;

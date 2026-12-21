@@ -585,3 +585,49 @@ def test_help_link_follows_the_updated_time():
     link = link[:link.index("</a>")]
     assert 'href="/help/"' in link
     assert 'target="_blank"' in link and 'rel="noopener"' in link and ">Help" in link
+
+
+def js_function(name):
+    start = PAGE.index(f"function {name}(")
+    end = PAGE.index("\n}\n", start)
+    return PAGE[start:end]
+
+
+def test_schedule_button_comes_before_export():
+    row = js_function("shareRow")
+    assert 'button("Schedule"' in row and row.index('button("Schedule"') < row.index('button("Export"')
+    schedule = row[row.index('button("Schedule"'):row.index('button("Export"')]
+    assert 'cls: "primary"' in schedule and 'kind === "pipeline"' in row
+
+
+def test_scheduled_column_is_first_and_hideable():
+    view = js_function("tasksView")
+    assert "scheduledColumn()" in view
+    assert view.index('"Scheduled"') < view.index("for (const name of allColumns()) {\n    if (state.hidden")
+    assert 'toggleColumn("Scheduled")' in view or 'toggleColumn(SCHEDULED)' in view
+    assert "state.schedules.length" in view
+
+
+def test_board_with_only_schedules_is_not_empty():
+    view = js_function("tasksView")
+    first = view.splitlines()[2]
+    assert "emptyBoard()" in first and "state.schedules.length" in first
+
+
+def test_board_loads_schedules():
+    assert 'api("/api/schedules", undefined, true)' in js_function("loadBoard")
+
+
+def test_schedule_card_parts():
+    card = js_function("scheduleCard") + js_function("confirmScheduleDelete")
+    for part in ("row.rule", "row.next_run", "row.last_result", "On this Mac", "/api/schedules/enable",
+                 "openSchedule(", "/api/schedules/remove", "the last run is still open", "row.last_error"):
+        assert part in card, part
+
+
+def test_schedule_prompt_fields():
+    prompt = js_function("openSchedule")
+    for part in ('"Name"', '"Description"', "/api/pipelines/", '"Every day"', '"Weekdays"', 'type: "time"',
+                 "/api/schedules/save", "branch"):
+        assert part in prompt, part
+    assert "SCHEDULE_DAYS" in prompt
