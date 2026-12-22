@@ -184,38 +184,7 @@ With **iTerm** (macOS only):
 
 ## Tutorial
 
-1. **Init the factory.**
-   - Open the orchestrator in a repository. Choose "Init the factory".
-   - If you want a library, give the library folder path. Say yes to create it if it does not exist. If you do not want a library, say no.
-   - Say yes to the starter pack. Without a library, the starter pack is local.
-   - Expected: the folder `.factory/` exists in the repository. `factory pipeline list` shows `quick-task`.
-2. **Run `quick-task` on a small change.**
-   - Choose "Launch a new pipeline". Pick `quick-task`. Write a short description.
-   - Read the dry run and confirm. If asked for `worktree_root`, give the folder where worktrees go.
-   - Follow the task in the new Herdr workspace.
-   - Choose "Show tasks". Expected: the task is `awaiting_approval` at `user-validation`.
-   - Approve in the task session.
-   - Expected: `git log -1` in the worktree shows the commit. The task is `finished`.
-3. **Pause and resume.**
-   - Choose "Exit" and answer yes to "pause all".
-   - Start the orchestrator again. Answer "resume all".
-   - Expected: the task session opens again with the same conversation and continues.
-4. **Create a step.**
-   - Choose "Create a new step". The pipeline editor opens on the step form.
-   - Write the id, the description and the prompt. Click a key on the right to insert it.
-   - Click "Preview". Choose local or generic. Click "Save".
-   - Expected: the new step file is in `.factory/steps/` or in `<library>/steps/`.
-5. **Create a pipeline.**
-   - Choose "Create or edit a pipeline". Copy `quick-task`.
-   - Add the new step. Save.
-   - Launch the new pipeline.
-   - Expected: the task runs the new step.
-6. **Follow a task in the dashboard.**
-   - Choose "Open dashboard". Open the URL it prints in your browser.
-   - Launch `plan-and-build`, or the pipeline from step 5, with the "Launch" button.
-   - Watch the card move from column to column as steps start.
-   - When the card turns amber (`awaiting_approval`), click "Approve".
-   - Expected: the task session receives "The user approved. Run `factory done`." The card moves on.
+The tutorial is in the user manual: click **Help** in the dashboard, or open `/help/` on the dashboard's address. Start with "Your first task", then "Create pipelines" and "Schedule tasks". The same pages are in `lib/factory/web/manual/index.html`.
 
 ## Reference
 

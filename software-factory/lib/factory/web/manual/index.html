@@ -56,6 +56,7 @@ a { color: var(--ink); }
 @media (max-width: 520px) { .track { grid-template-columns: minmax(0, 1fr); } .chip:not(:last-child)::after { content: "↓"; right: auto; left: 16px; top: auto; bottom: -15px; transform: none; } }
 
 .steps { list-style: none; margin: 0; padding: 0; display: grid; counter-reset: s; }
+.more + .steps { margin-top: 40px; }
 .step { position: relative; padding: 0 0 36px 52px; display: grid; gap: 14px; }
 .step::before { counter-increment: s; content: counter(s); position: absolute; left: 0; top: -2px;
   width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
@@ -131,7 +132,7 @@ dd code { color: var(--fg); }
 <div class="shell">
   <aside class="side">
     <a class="brand" href="#home"><svg viewBox="0 0 120 120" aria-hidden="true"><rect x="18" y="68" width="8" height="18" rx="4" fill="var(--bot-hat)"/><rect x="94" y="68" width="8" height="18" rx="4" fill="var(--bot-hat)"/><rect x="26" y="50" width="68" height="56" rx="18" fill="var(--bot-body)"/><path d="M30 48 L22 28 Q60 10 98 28 L90 48 Z" fill="var(--bot-hat)"/><rect x="20" y="44" width="80" height="11" rx="5.5" fill="var(--bot-band)"/><circle cx="60" cy="32" r="7" fill="var(--bot-badge)"/><circle cx="46" cy="76" r="8" fill="var(--bot-eye)"/><circle cx="47.5" cy="77" r="3.5" fill="var(--bot-band)"/><line x1="66" y1="64" x2="94" y2="58" stroke="var(--bot-band)" stroke-width="3" stroke-linecap="round"/><circle cx="74" cy="76" r="9" fill="var(--bot-band)"/><path d="M50 92 Q60 99 70 92" fill="none" stroke="var(--bot-eye)" stroke-width="4" stroke-linecap="round"/></svg>CAPTN</a>
-    <nav aria-label="Manual pages"><p>User manual</p><a href="#home" data-page="home">Home</a><a href="#installation" data-page="installation">Installation</a><a href="#create-pipelines" data-page="create-pipelines">Create pipelines</a><a href="#schedule-tasks" data-page="schedule-tasks">Schedule tasks</a></nav>
+    <nav aria-label="Manual pages"><p>User manual</p><a href="#home" data-page="home">Home</a><a href="#installation" data-page="installation">Installation</a><a href="#first-task" data-page="first-task">Your first task</a><a href="#create-pipelines" data-page="create-pipelines">Create pipelines</a><a href="#schedule-tasks" data-page="schedule-tasks">Schedule tasks</a></nav>
   </aside>
   <div>
 <main class="page wrap" id="page-home" data-page="home">
@@ -150,6 +151,7 @@ dd code { color: var(--fg); }
     <h2>Start here</h2>
     <div class="grid2">
       <a class="go" href="#installation"><strong>Installation</strong><span>Install CAPTN with one command and set up your first repository. About five minutes.</span></a>
+      <a class="go" href="#first-task"><strong>Your first task</strong><span>Launch a small task, answer it, approve the result and clean up. The board explained.</span></a>
       <a class="go" href="#create-pipelines"><strong>Create pipelines</strong><span>Run pipelines, write your own steps and pipelines, and import or export them.</span></a>
       <a class="go" href="#schedule-tasks"><strong>Schedule tasks</strong><span>Have CAPTN start a task by itself on chosen days, for work that repeats.</span></a>
     </div>
@@ -161,6 +163,18 @@ dd code { color: var(--fg); }
     <h1>Installation</h1>
     <p class="lede">CAPTN runs each task in its own terminal tab and its own Claude Code session. The install takes about five minutes on macOS or Linux.</p>
   </header>
+  <section class="more">
+    <h2>Before you start</h2>
+    <ul>
+      <li><strong>A Mac or a Linux computer.</strong> Windows is not supported.</li>
+      <li><strong>Claude Code, signed in.</strong> Run <code>claude</code> once in a terminal and sign in with your company account. Every task uses it.</li>
+      <li><strong>A git repository</strong> to work in, cloned on your computer. CAPTN works on code: it runs inside a repository.</li>
+      <li><strong>GitHub or GitLab, signed in,</strong> if your pipelines open pull requests: run <code>gh auth login</code> or <code>glab auth login</code> once.</li>
+      <li><strong>A terminal.</strong> You type a few commands to install, then most of the work happens in the dashboard.</li>
+    </ul>
+    <p class="note"><strong>The agent works on your machine.</strong> Each task is a Claude Code session in your repository, with your files and your accounts. It can run any <code>factory</code> command; for other commands it follows your Claude Code permission settings and asks you first. Read what it asks before you accept.</p>
+    <p class="caption">A question, a bug, an idea? Open an issue at <a href="https://github.com/Bwaim/SoftwareFactory/issues">github.com/Bwaim/SoftwareFactory/issues</a>.</p>
+  </section>
   <ol class="steps">
     <li class="step">
       <h2>Run the install script</h2>
@@ -226,7 +240,7 @@ dd code { color: var(--fg); }
         <li><code>factory dashboard</code> opens the dashboard, where you launch and follow tasks. On macOS, the install also adds a <strong>CAPTN Dashboard</strong> app.</li>
         <li>To add more repositories later, use <strong>+ Add a workspace</strong> in the workspace menu at the top left.</li>
       </ul>
-      <p>Next: <a href="#create-pipelines">Create pipelines</a>.</p>
+      <p>Next: <a href="#first-task">Your first task</a>.</p>
     </li>
     <li class="step">
       <h2>Update later</h2>
@@ -248,6 +262,108 @@ dd code { color: var(--fg); }
         <dd>Run <code>factory terminal check</code>.</dd></div>
     </dl>
     <p class="note"><strong>Upgrading from 0.2.0 or older?</strong> Run the install command once more to get the dashboard's Update banner.</p>
+  </section>
+</main>
+<main class="page wrap" id="page-first-task" data-page="first-task" hidden>
+  <header>
+    <span class="eyebrow">User manual · v0.2.7</span>
+    <h1>Your first task</h1>
+    <p class="lede">Run one small task from start to end: launch it, answer it, approve the result and clean up. It takes about ten minutes, and it shows you everything you use every day on the board.</p>
+
+    <div class="flow" aria-label="The life of a task: three stages in order">
+      <div class="flow-head"><strong>One task</strong><span>from Launch to Done</span></div>
+      <div class="track">
+        <div class="chip"><span class="k">you</span><b>Launch</b><small>A pipeline and what you want.</small></div>
+        <div class="chip"><span class="k">the agent</span><b>Works</b><small>In its own terminal and Claude session.</small></div>
+        <div class="chip"><span class="k">you</span><b>Approve</b><small>Or ask for changes, then it moves to Done.</small></div>
+      </div>
+      <p class="caption">You don't watch the agent work. The board tells you when a task needs you.</p>
+    </div>
+  </header>
+
+  <ol class="steps">
+    <li class="step">
+      <h2>Launch a small task</h2>
+      <p>Open the dashboard: the <strong>CAPTN Dashboard</strong> app, or <code>factory dashboard</code> in your repository. In the <strong>Tasks</strong> tab, click <strong>Launch</strong>.</p>
+      <ul>
+        <li>Pick <strong>quick-task</strong>, the pipeline that ships with CAPTN. It asks what you want, makes the change in your folder, and waits for your approval.</li>
+        <li>Write what you want in a sentence, for something small and safe, for example <em>Fix the typos in the README</em>.</li>
+        <li>Click <strong>Check</strong>. When it says <strong>Ready to launch.</strong>, click <strong>Launch</strong>.</li>
+      </ul>
+      <p>A card appears on the board, and the task opens in its own terminal tab with its own Claude session.</p>
+    </li>
+
+    <li class="step">
+      <h2>Read the card</h2>
+      <p>The card shows the task's name, its description, the pipeline and the current step (<em>quick-task › implement</em>). The card moves from column to column as the steps run. Its label says what the task is doing:</p>
+      <div class="tablebox">
+      <table>
+        <thead><tr><th>Label</th><th>What it means</th><th>What you do</th></tr></thead>
+        <tbody>
+          <tr><td><strong>active</strong></td><td>The agent is working.</td><td>Nothing. Do something else.</td></tr>
+          <tr><td><strong>blocked</strong></td><td>The agent asked you a question.</td><td>Answer it in the terminal.</td></tr>
+          <tr><td><strong>May wait for you</strong></td><td>The session stopped, maybe on a question or a permission request.</td><td>Look at the terminal.</td></tr>
+          <tr><td><strong>awaiting approval</strong></td><td>The result is ready to check.</td><td><strong>Approve</strong> or <strong>Request changes</strong>.</td></tr>
+          <tr><td><strong>waiting external</strong></td><td>The task waits for something outside, like a CI run.</td><td><strong>Check now</strong> or <strong>Mark done</strong>.</td></tr>
+          <tr><td><strong>paused</strong></td><td>You paused it.</td><td><strong>Resume</strong> when you want.</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>A card that needs you has a coloured edge on its left. The dashboard also sends a <strong>notification</strong>, so you can leave it in the background.</p>
+    </li>
+
+    <li class="step">
+      <h2>Answer the agent</h2>
+      <p>Click the card to select it. Two panels open on the right:</p>
+      <ul>
+        <li><strong>Details</strong>: the task's steps, its files and everything that happened, newest first.</li>
+        <li><strong>Terminal</strong>: the live Claude session. Click in it and type, as in any terminal.</li>
+      </ul>
+      <p>quick-task starts by asking <em>What do you want to do?</em>. Answer in the <strong>Terminal</strong> panel. You can also click <strong>Focus</strong> on the card to open the task's tab in your terminal app.</p>
+      <p>To tell the agent something without opening the terminal, use <strong>⋯ → Send prompt</strong> on the card.</p>
+    </li>
+
+    <li class="step">
+      <h2>Approve or ask for changes</h2>
+      <p>When the agent is done, the card says <strong>awaiting approval</strong>. Look at the change: the terminal shows a summary, and <strong>Open in IDE</strong> opens the folder when the card offers it.</p>
+      <ul>
+        <li><strong>Approve</strong> when you're happy. The task finishes and moves to <strong>Done</strong>.</li>
+        <li><strong>Request changes</strong> to say what to fix. The agent makes the changes and asks again.</li>
+      </ul>
+      <p>You can also type your answer in the terminal, for example <em>approve</em>. With a pipeline that opens a pull request, the card shows <strong>Show MR</strong> to open it.</p>
+    </li>
+
+    <li class="step">
+      <h2>Pause, stop or clean up</h2>
+      <ul>
+        <li><strong>⋯ → Pause</strong> stops the session for now, when it's idle or at once. <strong>Resume</strong> starts it again with the same conversation.</li>
+        <li><strong>⋯ → Cancel</strong> stops a task for good. It first shows what it will remove.</li>
+        <li><strong>Clean</strong>, at the top of the <strong>Done</strong> column, deletes finished tasks and their worktrees. It warns you about changes that are not committed or not pushed.</li>
+      </ul>
+    </li>
+  </ol>
+
+  <section class="more">
+    <h2>What's next</h2>
+    <ul>
+      <li>Keep ideas for later in the <strong>Backlog</strong> tab, and launch them when you're ready.</li>
+      <li>Use bigger pipelines, like <code>plan-and-build</code>, or write your own: <a href="#create-pipelines">Create pipelines</a>.</li>
+      <li>Have work start by itself on chosen days: <a href="#schedule-tasks">Schedule tasks</a>.</li>
+    </ul>
+  </section>
+
+  <section class="more">
+    <h2>Troubleshooting</h2>
+    <dl>
+      <div><dt>The card says "Session gone"</dt>
+        <dd>The terminal tab was closed. Click <strong>Resume</strong>: the task opens again with the same conversation.</dd></div>
+      <div><dt>The task looks stuck</dt>
+        <dd>Open the <strong>Terminal</strong> panel: the agent often waits for an answer or a permission. If nothing happens, use <strong>⋯ → Send prompt</strong> to nudge it.</dd></div>
+      <div><dt>The Terminal panel is empty</dt>
+        <dd>Click <strong>Reconnect</strong> in the panel, or <strong>Focus</strong> on the card. Run <code>factory terminal check</code> if it keeps failing.</dd></div>
+      <div><dt>I don't get notifications</dt>
+        <dd>See the Troubleshooting part of <a href="#installation">Installation</a>.</dd></div>
+    </dl>
   </section>
 </main>
 <main class="page wrap" id="page-create-pipelines" data-page="create-pipelines" hidden>
@@ -520,7 +636,7 @@ steps:
 {
   const pages = [...document.querySelectorAll('.page')];
   const links = [...document.querySelectorAll('.side nav a')];
-  const names = { home: 'CAPTN user manual', installation: 'Installation · CAPTN user manual', 'create-pipelines': 'Create pipelines · CAPTN user manual', 'schedule-tasks': 'Schedule tasks · CAPTN user manual' };
+  const names = { home: 'CAPTN user manual', installation: 'Installation · CAPTN user manual', 'first-task': 'Your first task · CAPTN user manual', 'create-pipelines': 'Create pipelines · CAPTN user manual', 'schedule-tasks': 'Schedule tasks · CAPTN user manual' };
   function show() {
     const want = location.hash.slice(1);
     const id = pages.some(p => p.dataset.page === want) ? want : 'home';
