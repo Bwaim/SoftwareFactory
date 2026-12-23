@@ -11,3 +11,12 @@ Default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wont
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Tests
+
+Run all test commands from `software-factory/`.
+
+- During work, run only the related test files: `uv run --with pytest --with pyyaml pytest tests/<file>.py`
+- Run the full suite once, at the end: `uv run --with pytest --with pyyaml --with pytest-xdist pytest -n auto`
+- Run the full suite in the background. It takes about 3 minutes on a 12-core Mac.
+- Run only one full suite at a time on the machine, because it uses all the cores.
