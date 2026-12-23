@@ -414,7 +414,7 @@ def ensure_server():
 
 def spawn_server(argv):
     old_pid = (read_info() or {}).get("pid")
-    env = {k: v for k, v in os.environ.items() if k not in ("FACTORY_DOCK_APP", "HERDR_WORKSPACE_ID")}
+    env = {k: v for k, v in os.environ.items() if k not in ("FACTORY_DOCK_APP", "HERDR_WORKSPACE_ID", "HERDR_TAB_ID")}
     home = workspaces.home()
     home.mkdir(parents=True, exist_ok=True)
     with open(log_path(), "a") as out:

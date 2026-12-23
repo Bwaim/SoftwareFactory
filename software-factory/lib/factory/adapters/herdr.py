@@ -222,8 +222,11 @@ class HerdrAdapter(Adapter):
             command = ["tab", "close", tab_id]
         if command is None:
             return
+        self.close_target(command, handle)
+
+    def close_target(self, command, target):
         r = run(command, check=False)
-        if r.returncode != 0 and self.target_state(handle) != "gone":
+        if r.returncode != 0 and self.target_state(target) != "gone":
             raise AdapterError(f"herdr {command[0]} close failed: {(r.stderr or r.stdout).strip()}")
 
     def close_extra(self, workspace_id):
@@ -288,7 +291,7 @@ class HerdrAdapter(Adapter):
                 found.append(workspace)
         return found
 
-    def task_tabs(self, workspace_id):
+    def require_tabs(self, workspace_id):
         tabs = self.tabs(workspace_id)
         if tabs is None:
             raise AdapterError(f"The tab list of the Herdr workspace {workspace_id} cannot be read.")
@@ -307,17 +310,12 @@ class HerdrAdapter(Adapter):
             return "this command runs in it"
         return None
 
-    def close_workspace(self, workspace_id):
-        r = run(["workspace", "close", workspace_id], check=False)
-        if r.returncode != 0 and self.target_state({"workspace": workspace_id}) != "gone":
-            raise AdapterError(f"herdr workspace close failed: {(r.stderr or r.stdout).strip()}")
-
     def close_task(self, handle, worktree, name):
         if not worktree:
             return super().close_task(handle, worktree, name)
         workspaces = self.task_workspaces(worktree)
-        tabs = {w["workspace_id"]: self.task_tabs(w["workspace_id"]) for w in workspaces}
-        handle = handle or self.running_agent_handle(name, tabs) or {}
+        tabs = {w["workspace_id"]: self.require_tabs(w["workspace_id"]) for w in workspaces}
+        handle = handle or self.running_agent_handle(herdr_name(name), tabs) or {}
         own_tab = handle.get("tab")
         to_close, left = [], []
         for workspace in workspaces:
@@ -327,12 +325,14 @@ class HerdrAdapter(Adapter):
                 left.append(f"The Herdr workspace {workspace_id} ({workspace.get('label')}) was left open: {reason}.")
             else:
                 to_close.append(workspace_id)
-        if handle:
+        command_runs_in_own_tab = own_tab and os.environ.get("HERDR_TAB_ID") == own_tab
+        if handle and not command_runs_in_own_tab:
             self.stop_agent(handle)
-            if own_tab not in {t["tab_id"] for workspace_id in to_close for t in tabs[workspace_id]}:
+            closing_tabs = {t["tab_id"] for workspace_id in to_close for t in tabs[workspace_id]}
+            if own_tab not in closing_tabs:
                 self.close_own(handle)
         for workspace_id in to_close:
-            self.close_workspace(workspace_id)
+            self.close_target(["workspace", "close", workspace_id], {"workspace": workspace_id})
         return left + self.close_shared(handle.get("extra_workspaces", []))
 
     def send_prompt(self, handle, text):

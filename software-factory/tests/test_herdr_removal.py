@@ -8,6 +8,8 @@ import yaml
 from conftest import SF, write_pipeline, write_step
 from factory import delete, launch, repo, session, state
 
+HERDR_FAILURES = [("FAKE_HERDR_LIST_FAILS", "1"), ("FAKE_HERDR_TAB_LIST_OUTPUT", "not json"), ("FAKE_HERDR_CLOSE_FAILS", "1")]
+
 
 @pytest.fixture
 def herdr(inited, tmp_path, monkeypatch):
@@ -22,6 +24,7 @@ def herdr(inited, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_HERDR_MAIN", str(inited.repo))
     monkeypatch.setenv("HERDR_ENV", "1")
     monkeypatch.delenv("HERDR_WORKSPACE_ID", raising=False)
+    monkeypatch.delenv("HERDR_TAB_ID", raising=False)
     settings = inited.fdir / "factory.yaml"
     settings.write_text(yaml.safe_dump({**yaml.safe_load(settings.read_text()), "terminal": "herdr"}))
     write_step(inited.fdir, "work", {})
@@ -104,6 +107,19 @@ def test_command_run_inside_the_workspace_keeps_it_open(herdr, monkeypatch):
     assert archived(ctx, tid)
 
 
+@pytest.mark.parametrize("remove", [delete.delete, delete.cancel])
+def test_command_run_in_the_tab_of_the_task_keeps_that_tab_open(herdr, monkeypatch, remove):
+    ctx, start, closed = herdr
+    tid = start()
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w9")
+    monkeypatch.setenv("HERDR_TAB_ID", "w9:t1")
+    with pytest.raises(delete.RemovalIncomplete, match="workspace w9 .* this command runs in it"):
+        remove(ctx, tid)
+    assert closed() == []
+    assert closed("tab") == []
+    assert archived(ctx, tid)
+
+
 def test_paused_task_whose_agent_still_runs_closes_the_workspace(herdr, monkeypatch):
     ctx, start, closed = herdr
     tid = start()
@@ -127,7 +143,7 @@ def test_paused_task_with_an_agent_of_another_name_keeps_the_workspace(herdr, mo
     assert archived(ctx, tid)
 
 
-@pytest.mark.parametrize("failure", [("FAKE_HERDR_LIST_FAILS", "1"), ("FAKE_HERDR_TAB_LIST_OUTPUT", "not json"), ("FAKE_HERDR_CLOSE_FAILS", "1")])
+@pytest.mark.parametrize("failure", HERDR_FAILURES)
 def test_failure_with_a_saved_terminal_changes_nothing(herdr, monkeypatch, failure):
     ctx, start, _ = herdr
     tid = start()
@@ -139,7 +155,7 @@ def test_failure_with_a_saved_terminal_changes_nothing(herdr, monkeypatch, failu
     assert os.path.isdir(before["worktree"])
 
 
-@pytest.mark.parametrize("failure", [("FAKE_HERDR_LIST_FAILS", "1"), ("FAKE_HERDR_TAB_LIST_OUTPUT", "not json"), ("FAKE_HERDR_CLOSE_FAILS", "1")])
+@pytest.mark.parametrize("failure", HERDR_FAILURES)
 def test_failure_without_a_saved_terminal_continues(herdr, monkeypatch, failure):
     ctx, start, _ = herdr
     tid = start()

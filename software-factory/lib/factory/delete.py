@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import adapters, events, exclusive, fsio, repo, state
-from .adapters.base import AdapterError, herdr_name
+from .adapters.base import AdapterError
 from .errors import FactoryError
 
 
@@ -226,7 +226,7 @@ def close_terminal(ctx, tid):
     if not handle and not worktree:
         return []
     try:
-        return adapters.get_adapter(ctx).close_task(handle, worktree, herdr_name(state.display_name(task))) or []
+        return adapters.get_adapter(ctx).close_task(handle, worktree, state.display_name(task)) or []
     except AdapterError as e:
         if not handle:
             return [f"The terminal workspace of the task was possibly left open: {e}"]

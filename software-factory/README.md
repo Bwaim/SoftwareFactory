@@ -127,9 +127,8 @@ The factory CLI: `factory *`. This covers every command in the reference below.
 Herdr adapter:
 
 - `herdr worktree open`
-- `herdr tab create`, `herdr tab close`
+- `herdr tab create`, `herdr tab list`, `herdr tab close`
 - `herdr workspace list`, `herdr workspace close`
-- `herdr tab list`
 - `herdr agent start`, `herdr agent prompt`, `herdr agent get`, `herdr agent read`, `herdr agent attach`
 - `herdr agent focus`, `herdr agent wait`, `herdr agent send-keys`
 - `herdr workspace rename`, `herdr tab rename`, `herdr agent rename`

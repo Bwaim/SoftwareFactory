@@ -238,6 +238,7 @@ def test_server_does_not_inherit_the_environment_of_its_starter(factory_home, mo
     factory_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("FACTORY_DOCK_APP", "1")
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w9")
+    monkeypatch.setenv("HERDR_TAB_ID", "w9:t1")
     envs = []
 
     class Exited:
@@ -258,6 +259,7 @@ def test_server_does_not_inherit_the_environment_of_its_starter(factory_home, mo
     assert envs and envs[0] is not None
     assert "FACTORY_DOCK_APP" not in envs[0]
     assert "HERDR_WORKSPACE_ID" not in envs[0]
+    assert "HERDR_TAB_ID" not in envs[0]
     assert envs[0]["FACTORY_HOME"] == str(factory_home)
 
 
