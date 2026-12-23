@@ -22,7 +22,7 @@ def logged():
         return [json.loads(line) for line in f]
 
 
-def closed_workspaces():
+def closed_ids():
     if not os.path.exists(closed_log):
         return set()
     with open(closed_log) as f:
@@ -41,14 +41,15 @@ def workspace_list():
     workspaces = [{"workspace_id": "w1", "label": "other"}]
     if os.environ.get("FAKE_HERDR_EXISTING_WS") == "1":
         workspaces.append(main_workspace("w5"))
-    opened = any(call[:2] == ["worktree", "open"] for call in logged())
+    opened = [call for call in logged() if call[:2] == ["worktree", "open"]]
     if opened:
-        workspaces.append({"workspace_id": "w9", "label": "wt", "worktree": {"checkout_path": "/wt", "is_linked_worktree": True, "repo_root": main}})
+        checkout = opened[-1][opened[-1].index("--path") + 1]
+        workspaces.append({"workspace_id": "w9", "label": "wt", "worktree": {"checkout_path": checkout, "is_linked_worktree": True, "repo_root": main}})
         if os.environ.get("FAKE_HERDR_EXTRA_WS") == "1":
             workspaces.append(main_workspace("w8"))
     if os.environ.get("FAKE_HERDR_LINKED_WS") == "1":
         workspaces.append({"workspace_id": "w6", "label": "wt2", "worktree": {"checkout_path": "/wt2", "is_linked_worktree": True, "repo_root": main}})
-    gone = closed_workspaces()
+    gone = closed_ids()
     return [w for w in workspaces if w["workspace_id"] not in gone]
 
 
@@ -74,11 +75,13 @@ elif args[:2] == ["tab", "list"]:
         tabs.append({"tab_id": "w8:t1", "workspace_id": ws, "agent_status": os.environ.get("FAKE_HERDR_W8_STATUS", "unknown")})
     else:
         if ws in ("w9", "w7"):
-            tabs.append({"tab_id": f"{ws}:t1", "workspace_id": ws, "agent_status": "idle"})
-        if any(c[:2] == ["tab", "create"] for c in logged()) and ws not in ("w9", "w7"):
+            tabs.append({"tab_id": f"{ws}:t1", "workspace_id": ws, "agent_status": os.environ.get("FAKE_HERDR_FIRST_TAB_STATUS", "idle")})
+        if any(c[:2] == ["tab", "create"] and c[c.index("--workspace") + 1] == ws for c in logged()):
             tabs.append({"tab_id": f"{ws}:t2", "workspace_id": ws, "agent_status": "idle"})
         if os.environ.get("FAKE_HERDR_OTHER_TAB") == "1":
-            tabs.append({"tab_id": f"{ws}:t9", "workspace_id": ws, "agent_status": "unknown"})
+            tabs.append({"tab_id": f"{ws}:t9", "workspace_id": ws, "agent_status": os.environ.get("FAKE_HERDR_OTHER_TAB_STATUS", "unknown")})
+    gone = closed_ids()
+    tabs = [t for t in tabs if t["tab_id"] not in gone]
     forced = os.environ.get("FAKE_HERDR_TAB_LIST_OUTPUT")
     print(forced if forced else json.dumps({"result": {"type": "tab_list", "tabs": tabs}}))
 elif args[:2] == ["workspace", "list"]:
@@ -109,7 +112,7 @@ elif args[:2] == ["agent", "get"]:
         tab_id = pane_id.replace(":p", ":t")
     print(json.dumps({"result": {"agent": {"name": name, "agent_status": "idle", "tab_id": tab_id, "workspace_id": tab_id.split(":")[0], "focused": os.environ.get("FAKE_HERDR_FOCUSED") == "1"}}}))
 else:
-    if args[:2] == ["workspace", "close"]:
+    if args[:2] in (["workspace", "close"], ["tab", "close"]):
         with open(closed_log, "a") as f:
             f.write(args[2] + "\n")
     print(json.dumps({"result": {"type": "ok"}}))
