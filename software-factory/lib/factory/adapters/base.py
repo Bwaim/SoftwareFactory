@@ -46,6 +46,9 @@ class Adapter:
     def close(self, handle):
         raise NotImplementedError
 
+    def close_task(self, handle, worktree, name):
+        return self.close(handle) if handle else []
+
     def unsupported(self, action):
         raise AdapterError(f"The {self.name} terminal adapter does not support {action}.")
 

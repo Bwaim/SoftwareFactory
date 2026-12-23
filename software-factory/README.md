@@ -127,8 +127,8 @@ The factory CLI: `factory *`. This covers every command in the reference below.
 Herdr adapter:
 
 - `herdr worktree open`
-- `herdr tab create`, `herdr tab close`
-- `herdr workspace close`
+- `herdr tab create`, `herdr tab list`, `herdr tab close`
+- `herdr workspace list`, `herdr workspace close`
 - `herdr agent start`, `herdr agent prompt`, `herdr agent get`, `herdr agent read`, `herdr agent attach`
 - `herdr agent focus`, `herdr agent wait`, `herdr agent send-keys`
 - `herdr workspace rename`, `herdr tab rename`, `herdr agent rename`
@@ -607,6 +607,8 @@ The "Clean" button of the `Done` column lists the finished tasks that can be del
 2. For each task, the dialog shows uncommitted changes, unpushed commits and failed checks.
 3. If something would be lost, tick "I accept losing these changes" for that task.
 4. Click "Delete selected". A task you did not accept is skipped.
+
+With Herdr, clean, delete and cancel also close the workspace of the task worktree, with all its tabs. A command that runs in one of these tabs stops. The workspace stays open if another agent runs in it, or if you run the command from inside it. The message then names the workspace.
 
 Clean, delete and cancel use the same check. The reason of a task is one of these, in this order:
 

@@ -220,12 +220,16 @@ class RemovalIncomplete(FactoryError):
         self.details = {"archived": True, "left": list(left), **(extra or {})}
 
 
-def close_terminal(ctx, handle):
-    if not handle:
+def close_terminal(ctx, tid):
+    task = state.load(ctx, tid)
+    handle, worktree = task.get("terminal_handle"), task.get("worktree")
+    if not handle and not worktree:
         return []
     try:
-        return adapters.get_adapter(ctx).close(handle) or []
+        return adapters.get_adapter(ctx).close_task(handle, worktree, state.display_name(task)) or []
     except AdapterError as e:
+        if not handle:
+            return [f"The terminal workspace of the task was possibly left open: {e}"]
         raise FactoryError(f"The terminal failed to close, so nothing was changed: {e}")
 
 
@@ -345,7 +349,7 @@ def remove_delete(ctx, tid, confirm_unpushed):
     plan = plan_delete(ctx, tid)
     if plan["needs_confirm"] and not confirm_unpushed:
         raise FactoryError(render_plan(plan) + "\nRun again with --confirm-unpushed after the user approves.")
-    left = close_terminal(ctx, plan["terminal_handle"])
+    left = close_terminal(ctx, tid)
     if plan["worktree"] is not None:
         remove_worktree(ctx, plan, left)
     if plan["branch"] and plan["delete_branch"]:
@@ -357,7 +361,7 @@ def remove_delete(ctx, tid, confirm_unpushed):
 
 def remove_cancel(ctx, tid):
     plan = plan_cancel(ctx, tid)
-    left = close_terminal(ctx, plan["terminal_handle"])
+    left = close_terminal(ctx, tid)
     detached_commit = detached_head(plan["worktree"])
     saved = save_changes(tid, plan["worktree"]) if worktree_exists(plan) else None
     if plan["worktree"] is not None:
