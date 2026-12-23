@@ -20,3 +20,7 @@ Run all test commands from `software-factory/`.
 - Run the full suite once, at the end: `uv run --with pytest --with pyyaml --with pytest-xdist pytest -n auto`
 - Run the full suite in the background. It takes about 3 minutes on a 12-core Mac.
 - Run only one full suite at a time on the machine, because it uses all the cores.
+
+## Reviews
+
+Before a review, run `git fetch origin main`. Use `origin/main` as the base, never the local `main`: `git diff origin/main...HEAD`.
