@@ -53,7 +53,7 @@ def test_empty_removes_key():
     assert "poll_seconds" not in (yaml.safe_load(server_settings.path().read_text()) or {})
 
 
-def test_reschedule_wakes_loop_without_poll(monkeypatch):
+def test_reschedule_wakes_loop_without_extra_poll(monkeypatch):
     monkeypatch.delenv("FACTORY_POLL_SECONDS", raising=False)
     s = server.Server()
     polls = []
@@ -61,10 +61,11 @@ def test_reschedule_wakes_loop_without_poll(monkeypatch):
     threading.Thread(target=s.poll_loop, daemon=True).start()
     wait_until(lambda: s.next_poll is not None)
     first = s.next_poll
+    assert polls == [1]
     server_settings.save({"poll_seconds": 10})
     s.reschedule()
     wait_until(lambda: s.next_poll != first)
-    assert s.next_poll - time.time() <= 11 and polls == []
+    assert s.next_poll - time.time() <= 11 and polls == [1]
     s.httpd.server_close()
 
 
