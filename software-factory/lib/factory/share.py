@@ -438,7 +438,10 @@ def renamed(text, new_id):
 
 def name_taken(ctx, parsed):
     """Where a pipeline or step with the bundle's id already exists for this workspace, or None."""
-    reg = Registry.load(ctx)
+    try:
+        reg = Registry.load(ctx)
+    except FactoryError:
+        return None
     existing = (reg.pipelines if parsed.kind == "pipeline" else reg.steps).get(parsed.id)
     return LEVEL_NAMES.get(existing.level, existing.level) if existing else None
 

@@ -38,9 +38,22 @@ def test_import_errors_are_400(api):
     status, exported = request(i, "POST", "/api/share/export", {"kind": "step", "id": "one"})
     from factory import share
     text = share.bundle_text(exported["bundle"])
-    (inited.fdir / "steps" / "one.md").write_text("---\nid: one\ntype: command\n---\nChanged.\n")
+    (inited.fdir / "steps" / "one.md").write_text("---\ntype: command\n---\nChanged.\n")
     status, body = request(i, "POST", "/api/share/import", {"text": text})
     assert status == 400 and "already exist and differ" in body["error"]
+
+
+def test_import_replace_repairs_invalid_step(api):
+    inited, i = api
+    status, exported = request(i, "POST", "/api/share/export", {"kind": "step", "id": "one"})
+    from factory import share
+    text = share.bundle_text(exported["bundle"])
+    step_file = inited.fdir / "steps" / "one.md"
+    valid_text = step_file.read_text()
+    step_file.write_text("---\ntype: command\n---\nChanged.\n")
+    status, body = request(i, "POST", "/api/share/import", {"text": text, "replace": True})
+    assert status == 200, body
+    assert step_file.read_text() == valid_text
 
 
 def test_info_reports_library(api):
