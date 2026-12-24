@@ -1,8 +1,8 @@
-from . import keys
+from . import keys, parallel
 from .errors import FactoryError
 from .loops import LOOP_MAX, reset_counts
-from .registry import (CREATE_WORKTREE, apart, find_entries, is_choice, is_last, is_valid_id, normalize_entry, paths_of, places, spans,
-                       step_where)
+from .registry import (CREATE_WORKTREE, apart, entry_steps, find_entries, is_choice, is_last, is_valid_id, normalize_entry, paths_of,
+                       places, spans, step_where)
 
 CHOICE_FIELDS = ("choice", "paths", "default")
 RULE_FIELDS = ("when", "is", "to", "max")
@@ -24,7 +24,7 @@ def names(items):
 
 
 def choice_rows(reg, entries):
-    size = lambda entry: len(reg.leaves(entry["id"]))
+    size = lambda entry: sum(len(reg.leaves(step["id"])) for step in entry_steps(entry))
     rows, position = [], 0
     for entry in entries:
         if not is_choice(entry):
@@ -91,7 +91,7 @@ def enter(choices, values, position, start=0):
 
 def after(task, values):
     choices, step = task_choices(task), task["steps"][task["position"]]
-    position, index = task["position"] + 1, step.get("choice")
+    position, index = parallel.span(task, task["position"]).stop, step.get("choice")
     if index is None:
         return enter(choices, values, position)
     if position == choices[index]["paths"][step["choice_path"]][1]:
@@ -117,8 +117,8 @@ def take(task, taken):
     task["skipped"] = sorted(marked)
 
 
-def mark_skipped(task):
-    task["skipped"] = sorted(skipped(task) | {task["position"]})
+def mark_skipped(task, index):
+    task["skipped"] = sorted(skipped(task) | {index})
 
 
 def in_other_path(a, b):
@@ -128,13 +128,13 @@ def in_other_path(a, b):
 def passed(task, start, target):
     steps = task["steps"]
     return [i for i in range(start, target)
-            if not in_other_path(steps[i], steps[target]) and not in_other_path(steps[i], steps[task["position"]])]
+            if i not in parallel.closed(task) and not in_other_path(steps[i], steps[target]) and not in_other_path(steps[i], steps[task["position"]])]
 
 
 def jump(task, target, start, counter=None):
     marked = skipped(task)
     if target > task["position"]:
-        marked |= set(range(start, target))
+        marked |= set(range(start, target)) - parallel.closed(task)
     else:
         marked = {i for i in marked if i < target}
         reset_counts(task, target, counter)
@@ -209,18 +209,22 @@ def check_choice(entry, error):
 def check_names(reg, found, error):
     used = set()
     ids = set(reg.steps) | {place.entry.get("id") for place in found}
-    for place in found:
-        if "name" not in place.entry:
-            continue
-        sid, name = place.entry.get("id"), place.entry["name"]
+
+    def check_name(who, name):
         if not is_valid_id(name):
-            error(f"Step `{sid}`: the name `{name}` must be lowercase: letters, digits, `-` or `_`, starting with a letter.")
+            error(f"{who}: the name `{name}` must be lowercase: letters, digits, `-` or `_`, starting with a letter.")
         elif name in ids:
-            error(f"Step `{sid}`: the name `{name}` is the id of a step. Use another name.")
+            error(f"{who}: the name `{name}` is the id of a step. Use another name.")
         elif name in used:
             error(f"Two steps use the name `{name}`. Each name must be unique in the pipeline.")
         else:
             used.add(name)
+
+    for place in found:
+        if place.parallel_entry and place.is_first and "name" in place.parallel_entry:
+            check_name("The parallel entry", place.parallel_entry["name"])
+        if "name" in place.entry:
+            check_name(f"Step `{place.entry.get('id')}`", place.entry["name"])
 
 
 def check_target(found, i, to, who, error):
@@ -310,7 +314,7 @@ def check(reg, data):
     found = places(entries)
     check_names(reg, found, error)
     for i, place in enumerate(found):
-        if "redirect" in place.entry:
+        if "redirect" in place.entry and place.parallel_entry is None:
             check_redirect(reg, found, i, error, warning)
     return problems
 

@@ -463,6 +463,7 @@ Save the plan at the path printed by `factory artifact path plan.md`.</pre></div
         <li>To repeat a review until it's clean, click <strong>Edit</strong> on a step and set its loop: go back to an earlier step while a key is set, at most <em>n</em> times.</li>
         <li>To jump to another step when a key has a value, click <strong>Edit</strong> on a step and add a redirect rule. A jump back needs a maximum.</li>
         <li>To run different steps for different values of a key, add a <code>choice</code> in the pipeline file. The editor shows it, but you edit it in the file.</li>
+        <li>To run two reviews at the same time, add a <code>parallel</code> entry in the pipeline file. Its steps run in subagents. Use it only for steps that do not edit the same files. The editor shows it, but you edit it in the file.</li>
       </ul>
       <p class="file">.factory/pipelines/fix-and-ship.yaml</p>
       <div class="term"><pre>id: fix-and-ship
@@ -485,6 +486,11 @@ steps:
       bug: [diagnose, fix-bug]
       docs: []          <span class="c"># go directly to the next step</span>
     default: bug        <span class="c"># optional: the path for all other values</span></pre></div>
+      <p class="caption">Two steps that run at the same time:</p>
+      <div class="term"><pre>  - parallel:           <span class="c"># each step runs in its own subagent</span>
+      - standards-review
+      - spec-review
+    name: reviews       <span class="c"># optional: the name on the dashboard</span></pre></div>
       <div class="term"><pre><span class="p">$ </span>factory pipeline check fix-and-ship</pre><button class="copy" data-cmd="factory pipeline check fix-and-ship">Copy</button></div>
     </li>
 

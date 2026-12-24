@@ -518,7 +518,7 @@ def test_cards_that_need_the_user_have_a_status_edge():
 
 def test_current_step_takes_the_task_status_colour():
     """The current step is red when the task needs you, amber when it waits for approval, green when it runs."""
-    assert 'list.append(el("li", { class: s.state + (s.state === "current" && tone ? " st-" + tone : "") }' in PAGE
+    assert 'list.append(el("li", { class: s.state + (inside ? " inside" : "") + (s.state === "current" && tone ? " st-" + tone : "") }' in PAGE
     for tone, token in (("attn", "attn"), ("approval", "approval"), ("active", "active")):
         assert f".steps .current.st-{tone} .mark {{ border-color: var(--{token}-dot); background: var(--{token}-dot); box-shadow: 0 0 0 4px var(--{token}-bg); }}" in PAGE
         assert f".steps .current.st-{tone} .now {{ color: var(--{token}-fg); background: var(--{token}-bg); }}" in PAGE

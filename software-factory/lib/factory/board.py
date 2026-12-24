@@ -60,7 +60,7 @@ def task_row(ctx, task, reg=None, next_poll=None):
         "id": task["id"],
         "description": task["description"],
         "pipeline": task["pipeline"],
-        "step": state.step_path_str(task),
+        "step": state.progress_str(task),
         "status": task["status"],
         "status_reason": task.get("status_reason"),
         "status_since": task.get("status_since"),

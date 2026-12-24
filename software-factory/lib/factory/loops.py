@@ -1,5 +1,5 @@
 from . import keys
-from .registry import CREATE_WORKTREE, apart, find_entries, is_last, places, spans, step_where
+from .registry import CREATE_WORKTREE, apart, find_entries, first_of, is_last, places, spans, step_where
 
 LOOP_FIELDS = ("back_to", "while", "max")
 LOOP_MAX = 20
@@ -10,10 +10,16 @@ def is_set(value):
     return value is not None and str(value).strip().lower() not in EMPTY_VALUES
 
 
+def loop_targets(place):
+    if place.parallel_entry is None:
+        return [place.entry.get("id")]
+    return [place.entry.get("id"), place.entry.get("name"), place.parallel_name]
+
+
 def back_index(found, i, back_to):
     for j in range(i, -1, -1):
-        if found[j].entry.get("id") == back_to and found[j].where in ((None, None), found[i].where):
-            return j
+        if back_to in loop_targets(found[j]) and found[j].where in ((None, None), found[i].where):
+            return first_of(found, j)
     return None
 
 
@@ -94,15 +100,19 @@ def in_range(found, j, i):
     return [k for k in range(j, i + 1) if not apart(found[k].where, found[i].where)]
 
 
+def together(found, a, b):
+    return a != b and found[a].parallel is not None and found[a].parallel == found[b].parallel
+
+
 def keys_in_ranges(reg, found):
     names_at = {i: set() for i in range(len(found))}
     for i in range(len(found)):
         span = loop_range(found, i)
         for j, _ in ([span] if span else []) + redirect_ranges(found, i):
             inside = in_range(found, j, i)
-            names = {name for k in inside for leaf in keys.entry_leaves(reg, found[k].entry) for name in keys.outputs_of(leaf)}
+            names = {k: {name for leaf in keys.entry_leaves(reg, found[k].entry) for name in keys.outputs_of(leaf)} for k in inside}
             for k in inside:
-                names_at[k] |= names
+                names_at[k].update(*(names[other] for other in inside if not together(found, k, other)))
     return names_at
 
 
@@ -117,7 +127,7 @@ def range_outputs(reg, found, j, i, key):
 
 
 def in_another_path(found, i, back_to):
-    return any(place.entry.get("id") == back_to for place in found[:i])
+    return any(back_to in loop_targets(place) for place in found[:i])
 
 
 def check_one(reg, found, i, problems, ranges):
@@ -173,7 +183,7 @@ def check(reg, data):
     found = places(keys.pipeline_entries(data))
     problems, ranges = [], []
     for i, place in enumerate(found):
-        if "loop" in place.entry:
+        if "loop" in place.entry and place.parallel_entry is None:
             check_one(reg, found, i, problems, ranges)
     for a in range(len(ranges)):
         for b in range(a + 1, len(ranges)):

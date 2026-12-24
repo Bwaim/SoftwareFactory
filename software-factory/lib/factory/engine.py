@@ -5,7 +5,7 @@ import sys
 from contextlib import ExitStack
 from pathlib import Path
 
-from . import config, events, exclusive, fsio, keys, loops, render, repo, routes, session, state
+from . import config, events, exclusive, fsio, keys, loops, parallel, render, repo, routes, session, state
 from .errors import FactoryError
 from .registry import CREATE_WORKTREE, Registry
 
@@ -49,10 +49,12 @@ def run_check(ctx, task, step, command, timeout, values=None):
     return r.returncode == 0, (r.stdout + r.stderr).strip()
 
 
-def load_step(ctx, task):
+def load_step(ctx, task, index=None):
     entry = state.current_entry(task)
     if entry is None:
         raise FactoryError("The pipeline is finished.")
+    if index is not None:
+        entry = task["steps"][index]
     return entry, Registry.load(ctx).step(entry["id"])
 
 
@@ -65,12 +67,16 @@ def require_running(task):
         raise FactoryError("The task is paused. Resume it first.")
 
 
+def change_column(task, column):
+    if not column or column == task["column"]:
+        return []
+    changed = ("column_changed", {"from": task["column"], "to": column})
+    task["column"] = column
+    return [changed]
+
+
 def on_start(ctx, task, entry, step):
-    pending = []
-    column = entry.get("column") or step.column
-    if column and column != task["column"]:
-        pending.append(("column_changed", {"from": task["column"], "to": column}))
-        task["column"] = column
+    pending = change_column(task, entry.get("column") or step.column)
     if step.id == APPROVAL_STEP:
         values, _ = config.resolve(ctx, step, entry.get("with"))
         target = values.get("target") or "worktree"
@@ -102,8 +108,9 @@ def key_values(task):
     return {**(task.get("state") or {}), "task_id": task["id"], "description": task.get("description") or ""}
 
 
-def step_line(task):
-    return f"Step {task['position'] + 1} of {len(task['steps'])}: {state.step_path_str(task)}"
+def step_line(task, index=None):
+    index = task["position"] if index is None else index
+    return f"Step {index + 1} of {len(task['steps'])}: {state.step_path_str(task, index)}"
 
 
 def render_step(ctx, task, entry, step, values):
@@ -127,13 +134,57 @@ def type_slash(ctx, task, step, prompt):
     return "typed"
 
 
-def render_missing(task, step, missing):
-    lines = [step_line(task), "", "Some config values are missing. Ask the user for each one, then save it:"]
-    for key in missing:
-        desc = step.config_spec[key].get("description", "")
-        lines.append(f"- `{key}`: {desc} Save it with `factory config set {step.id} {key} <value>`.")
-    lines.append("Then run `factory next` again.")
-    return "\n".join(lines)
+def missing_lines(step, missing):
+    return [f"- `{key}`: {step.config_spec[key].get('description', '')} Save it with `factory config set {step.id} {key} <value>`."
+            for key in missing]
+
+
+def render_missing(title, lines):
+    return "\n".join([title, "", "Some config values are missing. Ask the user for each one, then save it:", *lines,
+                      "Then run `factory next` again."])
+
+
+def start_parallel(ctx, tid, runs):
+    pending = []
+
+    def change(t):
+        t["started"] = t["position"]
+        t["slash_sent"] = False
+        t["slash_pending"] = False
+        pending.extend(change_column(t, t["steps"][t["position"]].get("column")))
+
+    task = state.update(ctx, tid, change)
+    for event_type, details in pending:
+        events.log(ctx, tid, event_type, state.step_path_str(task), **details)
+    for index, entry, step, _ in runs:
+        model, effort = settings(entry, step)
+        events.log(ctx, tid, "step_started", state.step_path_str(task, index), run_in=step.run_in, model=model, effort=effort)
+    return task
+
+
+def subagent_call(task, index, entry, step, values):
+    model, effort = settings(entry, step)
+    return render.subagent_call(render.fill(step.body, key_values(task), values), step_line(task, index), step,
+                                keys.outputs_of(step), model, effort, render.loop_lines(step, loops.controlled_keys(task, step)))
+
+
+def next_parallel(ctx, tid, task):
+    reg = Registry.load(ctx)
+    runs, lines = [], []
+    for index in parallel.open_positions(task):
+        entry = task["steps"][index]
+        step = reg.step(entry["id"])
+        values, missing = config.resolve(ctx, step, entry.get("with"))
+        for key in missing:
+            events.log(ctx, tid, "config_asked", state.step_path_str(task, index), key=key)
+        for line in missing_lines(step, missing):
+            keys.add_once(lines, line)
+        runs.append((index, entry, step, values))
+    if lines:
+        return render_missing(f"Parallel entry `{state.step_path_str(task)}`", lines)
+    if task.get("started") != task["position"]:
+        task = start_parallel(ctx, tid, runs)
+    return render.parallel_text(state.step_path_str(task), [(parallel.step_name(run[1]), subagent_call(task, *run)) for run in runs])
 
 
 def next_step(ctx, tid):
@@ -141,12 +192,14 @@ def next_step(ctx, tid):
     if task["status"] == "finished":
         return "The pipeline is finished."
     require_running(task)
+    if parallel.is_current(task):
+        return next_parallel(ctx, tid, task)
     entry, step = load_step(ctx, task)
     values, missing = config.resolve(ctx, step, entry.get("with"))
     if missing:
         for key in missing:
             events.log(ctx, tid, "config_asked", state.step_path_str(task), key=key)
-        return render_missing(task, step, missing)
+        return render_missing(step_line(task), missing_lines(step, missing))
     if task.get("started") != task["position"]:
         if step.exclusive:
             got, holder = exclusive.claim(ctx, tid, step.exclusive, "next")
@@ -276,8 +329,35 @@ def clear_step(t):
     t["started"] = None
     t["command_result"] = None
     t["approval"] = None
+    t.pop("closed", None)
     t.pop("exclusive_wait", None)
     t.pop("exclusive_released", None)
+
+
+def require_open_step(task, index):
+    if index not in parallel.open_positions(task):
+        raise FactoryError(f"The step `{state.step_path_str(task, index)}` is already closed. Open steps: {parallel.open_names(task)}.")
+
+
+def closing_index(task, command, target):
+    if state.current_entry(task) is None:
+        raise FactoryError("The pipeline is finished.")
+    position = task["position"]
+    if not parallel.is_current(task):
+        if target is not None and position not in matching_positions(task, target):
+            raise FactoryError(f"`{target}` is not the current step. The current step is `{state.step_path_str(task)}`.")
+        return position
+    names = f"Open steps: {parallel.open_names(task)}."
+    if target is None:
+        raise FactoryError(f"The steps of `{state.step_path_str(task)}` run in parallel. "
+                           f"Run `factory {command} <step>` for one step. {names}")
+    found = [i for i in parallel.span(task, position) if target in (task["steps"][i]["id"], task["steps"][i].get("name"))]
+    if not found:
+        raise FactoryError(f"`{state.step_path_str(task)}` has no step `{target}`. {names}")
+    if len(found) > 1:
+        raise FactoryError(f"`{target}` matches {len(found)} steps. Use the name of one of them. {names}")
+    require_open_step(task, found[0])
+    return found[0]
 
 
 def forward(t, reason=None):
@@ -295,16 +375,33 @@ def forward(t, reason=None):
     return taken
 
 
-def move(ctx, tid, event_type, position, statuses, first_event, decide=None, require=None, stay_without_path=False):
+def close_step(t, index, skipping):
+    in_parallel = parallel.is_current(t)
+    if in_parallel:
+        require_open_step(t, index)
+    if skipping:
+        routes.mark_skipped(t, index)
+    elif in_parallel:
+        parallel.close(t, index)
+    return in_parallel and bool(parallel.open_positions(t))
+
+
+def move(ctx, tid, event_type, position, statuses, first_event, decide=None, require=None, stay_without_path=False,
+         index=None):
     info = {}
+    index = position if index is None else index
 
     def change(t):
         require_unchanged(t, position, statuses)
         if require:
             require(t)
         info.clear()
-        info.update(kind="step", column=t["column"], path=state.step_path_str(t), taken=[])
+        info.update(kind="step", column=t["column"], path=state.step_path_str(t, index), taken=[])
         was_blocked = t["status"] == "blocked"
+        if close_step(t, index, event_type == "step_skipped"):
+            info["kind"] = "partial"
+            events.log(ctx, tid, event_type, info["path"])
+            return
         if decide:
             decide(t, info)
         if info["kind"] not in ("loop", "redirect"):
@@ -341,6 +438,11 @@ def log_finished(ctx, tid, info):
 
 
 def stepped(ctx, tid, task, info):
+    if info["kind"] == "partial" and task.get("started") != task["position"]:
+        return f"Step `{info['path']}` closed. Run `{cmd(task, 'next')}` to start the open steps: {parallel.open_names(task)}."
+    if info["kind"] == "partial":
+        return (f"Step `{info['path']}` closed. Open steps of `{state.step_path_str(task)}`: {parallel.open_names(task)}. "
+                "When a subagent ends, read its report, then run `factory done <step>`.")
     if task["status"] != "finished":
         return f"Step done. Run `{cmd(task, 'next')}`."
     log_finished(ctx, tid, info)
@@ -348,34 +450,36 @@ def stepped(ctx, tid, task, info):
     return "The pipeline is finished. Tell the user that the task is finished."
 
 
-def advance(ctx, tid, event_type, position, statuses=ADVANCE_STATUSES, first_event=None, decide=None):
-    task, info = move(ctx, tid, event_type, position, statuses, first_event, decide)
+def advance(ctx, tid, event_type, position, statuses=ADVANCE_STATUSES, first_event=None, index=None):
+    task, info = move(ctx, tid, event_type, position, statuses, first_event, index=index)
     return stepped(ctx, tid, task, info)
 
 
-def done(ctx, tid):
+def done(ctx, tid, target=None):
     task = state.load(ctx, tid)
     if task["status"] == "finished":
         return "The pipeline is finished."
     require_running(task)
     require_not_queued(task)
-    entry, step = load_step(ctx, task)
+    index = closing_index(task, "done", target)
+    entry, step = load_step(ctx, task, index)
     require_started(task, step)
+    path = state.step_path_str(task, index)
     problem = output_problem(task, step)
     if problem:
-        events.log(ctx, tid, "done_check_failed", state.step_path_str(task), output=problem)
+        events.log(ctx, tid, "done_check_failed", path, output=problem)
         raise FactoryError(f"The step is not done. {problem}")
     if step.done_check:
         values, _ = config.resolve(ctx, step, entry.get("with"))
         ok, output = run_check(ctx, task, step, step.done_check, DONE_CHECK_TIMEOUT, values)
         if not ok:
-            events.log(ctx, tid, "done_check_failed", state.step_path_str(task), output=output)
+            events.log(ctx, tid, "done_check_failed", path, output=output)
             raise FactoryError(f"The done check failed. The step is not done.\nCheck: {step.done_check}\n{output}")
-    return settle(ctx, tid, task["position"], require=lambda t: require_started(t, step))[1]
+    return settle(ctx, tid, task["position"], require=lambda t: require_started(t, step), index=index)[1]
 
 
-def settle(ctx, tid, position, statuses=ADVANCE_STATUSES, first_event=None, require=None, stay_without_path=False):
-    task, info = move(ctx, tid, "step_done", position, statuses, first_event, decide_jump, require, stay_without_path)
+def settle(ctx, tid, position, statuses=ADVANCE_STATUSES, first_event=None, require=None, stay_without_path=False, index=None):
+    task, info = move(ctx, tid, "step_done", position, statuses, first_event, decide_jump, require, stay_without_path, index)
     if info["kind"] == "no_path":
         return "no_path", stayed(ctx, tid, task, info)
     if info["kind"] == "loop":
@@ -404,7 +508,7 @@ def decide_redirect(t, info):
     if rule is None:
         return
     info.update(entry=row["entry"], key=rule["when"], value=rule["is"], max=rule["max"],
-                target=state.step_path_str(t, rule["target"]), index=rule["target"])
+                target=state.entry_str(t, rule["target"]), index=rule["target"])
     if rule["max"] is not None and rule["jumps"] >= rule["max"]:
         still = f"`{rule['when']}` is still `{rule['is']}`"
         info.update(kind="limit", limit="redirect", still=still, reason=f"Redirect limit reached on `{row['entry']}`: {still}")
@@ -424,7 +528,7 @@ def redirected(ctx, tid, task, info):
 
 
 def target_name(task, index):
-    path = state.step_path_str(task, index)
+    path = state.entry_str(task, index)
     return path if len(matching_positions(task, path)) == 1 else str(index + 1)
 
 
@@ -433,7 +537,7 @@ def decide_loop(t, info):
     if loop is None or not loops.is_set((t.get("state") or {}).get(loop["while"])):
         return
     info.update(entry=loop["entry"], key=loop["while"], max=loop["max"],
-                target=state.step_path_str(t, loop["first"]), index=loop["first"])
+                target=state.entry_str(t, loop["first"]), index=loop["first"])
     if loop["jumps"] >= loop["max"]:
         still = f"`{loop['while']}` is still set"
         info.update(kind="limit", limit="loop", still=still, reason=f"Loop limit reached on `{loop['entry']}`: {still}")
@@ -463,18 +567,19 @@ def limit_reached(ctx, tid, task, info):
             f"For one more round, after the user approves, run `factory goto \"{target_name(task, info['index'])}\" --reason \"<why>\"`.")
 
 
-def skip(ctx, tid):
+def skip(ctx, tid, target=None):
     task = state.load(ctx, tid)
     require_running(task)
-    entry, step = load_step(ctx, task)
+    index = closing_index(task, "skip", target)
+    entry, step = load_step(ctx, task, index)
     if step.required:
         raise FactoryError(f"The step `{step.id}` is required. It cannot be skipped.")
-    return advance(ctx, tid, "step_skipped", task["position"], decide=lambda t, info: routes.mark_skipped(t))
+    return advance(ctx, tid, "step_skipped", task["position"], index=index)
 
 
 def step_place(task, index):
     step = task["steps"][index]
-    line = f"- {index + 1}: `{state.step_path_str(task, index)}`"
+    line = f"- {index + 1}: `{state.entry_str(task, index)}`"
     if step.get("choice") is None:
         return line
     return f"{line}, in the path `{step['choice_path']}` of the choice on `{task['choices'][step['choice']]['key']}`"
@@ -483,7 +588,7 @@ def step_place(task, index):
 def matching_positions(task, target):
     parts = [p.strip() for p in target.split(">") if p.strip()]
     return [i for i, step in enumerate(task["steps"])
-            if step["path"] == parts or (len(parts) == 1 and parts[0] in (step["path"][-1], step.get("name")))]
+            if step["path"] == parts or (len(parts) == 1 and parts[0] in (step["path"][-1], step.get("name"), step.get("parallel_name")))]
 
 
 def find_target(task, target):
@@ -494,6 +599,7 @@ def find_target(task, target):
             raise FactoryError(f"The position must be between 1 and {len(steps)}.")
     else:
         found = matching_positions(task, target)
+    found = sorted({parallel.span(task, i).start for i in found})
     if not found:
         raise FactoryError(f"This task has no step `{target}`.")
     if len(found) > 1:
@@ -501,7 +607,7 @@ def find_target(task, target):
                            + "\n".join(step_place(task, i) for i in found))
     if steps[found[0]]["id"] == CREATE_WORKTREE:
         raise FactoryError("`create-worktree` cannot run again.")
-    if found[0] == task["position"]:
+    if found[0] == task["position"] and not parallel.is_current(task):
         raise FactoryError("The task is already on this step.")
     return found[0]
 
@@ -523,7 +629,7 @@ def goto(ctx, tid, target, reason):
     index = find_target(task, target)
     require_reachable(ctx, task, index)
     position = task["position"]
-    from_path, to_path = state.step_path_str(task), state.step_path_str(task, index)
+    from_path, to_path = state.step_path_str(task), state.entry_str(task, index)
 
     def change(t):
         require_unchanged(t, task["position"], ADVANCE_STATUSES)
@@ -543,7 +649,7 @@ def goto(ctx, tid, target, reason):
         events.log(ctx, tid, "task_blocked", to_path, reason=task["status_reason"])
         session.notify(ctx, f"Task {tid} is blocked: {task['status_reason']}")
         return f"The task is blocked: {task['status_reason']}. Ask the user what to do."
-    return f"Moved {'back' if index < position else 'forward'} to {to_path}. Run `{cmd(task, 'next')}`."
+    return f"Moved {'back' if index <= position else 'forward'} to {to_path}. Run `{cmd(task, 'next')}`."
 
 
 def wait(ctx, tid):
@@ -735,14 +841,19 @@ def output_problem(task, step):
     return None
 
 
+def current_outputs(ctx, task):
+    steps = Registry.load(ctx).steps
+    entries = [task["steps"][i] for i in parallel.open_positions(task)] if parallel.is_current(task) else [state.current_entry(task)]
+    return {key: out for entry in entries if entry["id"] in steps for key, out in keys.outputs_of(steps[entry["id"]]).items()}
+
+
 def set_state(ctx, tid, key, value):
     from . import rename
     task = state.load(ctx, tid)
     old = task["state"].get(key)
     entry = state.current_entry(task)
     if entry is not None and task["status"] != "finished":
-        step = Registry.load(ctx).steps.get(entry["id"])
-        out = keys.outputs_of(step).get(key) if step else None
+        out = current_outputs(ctx, task).get(key)
         if out and out["type"] == "file":
             path = (ctx.cwd / Path(value).expanduser()).resolve()
             if not path.exists():
@@ -774,7 +885,7 @@ def status_text(ctx, tid):
         f"Task: {task['id']}",
         f"Description: {task['description']}",
         f"Pipeline: {task['pipeline']}",
-        f"Step: {state.step_path_str(task)} ({min(task['position'] + 1, len(task['steps']))} of {len(task['steps'])})" + loop_suffix(task),
+        f"Step: {state.progress_str(task)} ({min(task['position'] + 1, len(task['steps']))} of {len(task['steps'])})" + loop_suffix(task),
         f"Status: {task['status']}" + (f" ({task['status_reason']})" if task.get("status_reason") else ""),
     ]
     held = exclusive.holder_text(ctx, task)

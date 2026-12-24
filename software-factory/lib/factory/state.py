@@ -1,7 +1,7 @@
 import re
 from datetime import datetime, timezone
 
-from . import fsio
+from . import fsio, parallel
 from .errors import FactoryError
 
 STATUSES = ("active", "blocked", "awaiting_approval", "waiting_external", "paused", "finished")
@@ -87,10 +87,22 @@ def current_entry(task):
     return task["steps"][pos] if pos < len(task["steps"]) else None
 
 
+def entry_str(task, pos):
+    return parallel.label(task, pos) if parallel.is_member(task, pos) else step_path_str(task, pos)
+
+
+def progress_str(task):
+    text = step_path_str(task)
+    return f"{text} ({parallel.progress(task)})" if parallel.is_current(task) else text
+
+
 def step_path_str(task, pos=None):
-    pos = task["position"] if pos is None else pos
+    if pos is None:
+        return entry_str(task, task["position"])
     if pos >= len(task["steps"]):
         return "(finished)"
+    if parallel.is_member(task, pos):
+        return parallel.step_name(task["steps"][pos])
     return " > ".join(task["steps"][pos]["path"])
 
 

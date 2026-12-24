@@ -339,7 +339,10 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
 .steps .current .sname { font-weight: 700; }
 .steps .sname { overflow-wrap: anywhere; }
 .steps .parent { color: var(--muted); }
-.steps .now { font-size: 11px; font-weight: 700; color: var(--neutral-fg); background: var(--raised); border-radius: 8px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; }
+.steps .parallel { color: var(--muted); font-size: 12px; padding: 4px 0 0 26px; }
+.steps .inside { padding-left: 16px; }
+.steps .inside::before { left: 23px; }
+.steps .now { display: inline-block; font-size: 11px; font-weight: 700; color: var(--neutral-fg); background: var(--raised); border-radius: 8px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; }
 .steps .current.st-attn .mark { border-color: var(--attn-dot); background: var(--attn-dot); box-shadow: 0 0 0 4px var(--attn-bg); }
 .steps .current.st-attn .now { color: var(--attn-fg); background: var(--attn-bg); }
 .steps .current.st-approval .mark { border-color: var(--approval-dot); background: var(--approval-dot); box-shadow: 0 0 0 4px var(--approval-bg); }
@@ -2154,11 +2157,16 @@ function stepTone(row) {
 function stepsSection(d) {
   const list = el("ol", { class: "steps" });
   const tone = stepTone(d.data.row);
+  let parallel;
   for (const s of d.data.steps) {
+    if (s.parallel !== undefined && s.parallel !== parallel) list.append(el("li", { class: "parallel" }, `In parallel: ${s.parallel_label}`));
+    parallel = s.parallel;
     const parents = s.path.slice(0, -1);
-    const name = el("span", { class: "sname" }, parents.length ? el("span", { class: "parent" }, parents.join(" › ") + " › ") : "", s.id);
-    if (s.state === "current") name.append(el("span", { class: "now" }, "now" + loopText(d.data.row)));
-    list.append(el("li", { class: s.state + (s.state === "current" && tone ? " st-" + tone : "") }, el("span", { class: "mark", "aria-hidden": "true" }), el("span", { class: "visually-hidden" }, s.state + ": "), name));
+    const name = el("span", { class: "sname" }, parents.length ? el("span", { class: "parent" }, parents.join(" › ") + " › ") : "", s.name || s.id);
+    const inside = s.parallel !== undefined;
+    if (s.state === "current") name.append(el("span", { class: "now" }, (inside ? "running" : "now") + loopText(d.data.row)));
+    if (inside && ["done", "skipped"].includes(s.state)) name.append(el("span", { class: "now" }, s.state));
+    list.append(el("li", { class: s.state + (inside ? " inside" : "") + (s.state === "current" && tone ? " st-" + tone : "") }, el("span", { class: "mark", "aria-hidden": "true" }), el("span", { class: "visually-hidden" }, s.state + ": "), name));
   }
   const count = (name) => d.data.steps.filter((s) => s.state === name).length;
   return el("section", {}, el("h3", {}, "Pipeline", el("span", { class: "muted" }, `${count("done")} of ${d.data.steps.length - count("skipped")} steps done`)), list);
