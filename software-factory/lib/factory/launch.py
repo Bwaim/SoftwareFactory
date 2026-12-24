@@ -4,7 +4,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from . import adapters, config, events, keys, loops, pipeline_check, repo, session, state
+from . import adapters, config, engine, events, keys, loops, pipeline_check, repo, routes, session, state
 from .errors import FactoryError
 from .registry import CREATE_WORKTREE, NEEDS_GIT, Registry
 
@@ -180,8 +180,26 @@ def plan_launch(ctx, pipeline_id, description, inputs, task_id=None, from_backlo
         report["errors"].append(NEEDS_GIT.format(id=pipeline.id))
     elif pipeline.worktree is True:
         plan_worktree(ctx, reg, pipeline, report, inputs)
+    if not report["errors"] and not report["missing_inputs"]:
+        plan_first_step(reg, pipeline, report)
     report["ok"] = not report["errors"] and not report["missing_inputs"] and not report["missing_config"]
     return report
+
+
+def first_step(steps, choices, task_state):
+    start = 1 if steps and steps[0]["id"] == CREATE_WORKTREE else 0
+    return routes.enter(choices, task_state, start)
+
+
+def plan_first_step(reg, pipeline, report):
+    steps, choices = reg.expand(pipeline), routes.snapshot(reg, pipeline)["choices"]
+    try:
+        position, _ = first_step(steps, choices, report["inputs"])
+    except routes.NoPath as e:
+        report["errors"].append(str(e))
+        return
+    if choices and position >= len(steps):
+        report["errors"].append("With these inputs, the pipeline has no step to run.")
 
 
 def plan_worktree(ctx, reg, pipeline, report, inputs):
@@ -233,7 +251,6 @@ def create_worktree(ctx, report):
 def new_task(ctx, reg, report, inputs):
     pipeline = reg.pipeline(report["pipeline"])
     steps = reg.expand(pipeline)
-    position = 1 if steps and steps[0]["id"] == CREATE_WORKTREE else 0
     columns = ctx.columns()
     task_state = dict(report["inputs"])
     if report["summary"]:
@@ -241,16 +258,20 @@ def new_task(ctx, reg, report, inputs):
     if report["branch"]:
         task_state["branch"] = report["branch"]
     now = state.now()
-    return {
+    moves = routes.snapshot(reg, pipeline)
+    position, taken = first_step(steps, moves["choices"], task_state)
+    routes.take(moves, taken)
+    task = {
         "id": report["task_id"], "description": report["description"], "pipeline": pipeline.id,
         "steps": steps, "position": position, "started": None,
         "status": "active", "status_reason": None, "status_since": now, "saved_status": None,
         "column": pipeline.start_column or columns[0],
         "worktree": report["worktree"], "base_ref": report["base_ref"],
         "session_id": session.new_session_id(), "terminal_handle": None,
-        "goto_counts": {}, "loops": loops.snapshot(reg, pipeline), "approval": None, "claude": pipeline.claude,
+        "goto_counts": {}, "loops": loops.snapshot(reg, pipeline), **moves, "approval": None, "claude": pipeline.claude,
         "state": task_state, "created_at": now, "updated_at": now,
     }
+    return task, taken
 
 
 def rollback(undo):
@@ -276,7 +297,7 @@ def launch(ctx, pipeline_id, description, inputs, task_id=None, from_backlog=Non
     try:
         if report["worktree"] is not None:
             add_worktree(ctx, report, undo)
-        task = new_task(ctx, reg, report, inputs)
+        task, taken = new_task(ctx, reg, report, inputs)
         state.create(ctx, task)
         undo.append(lambda: shutil.rmtree(state.task_dir(ctx, task["id"]), ignore_errors=True))
         handle = session.start(ctx, task, session.first_prompt(task))
@@ -286,9 +307,10 @@ def launch(ctx, pipeline_id, description, inputs, task_id=None, from_backlog=Non
         rollback(undo)
         raise
     events.log(ctx, task["id"], "task_created", None, pipeline=task["pipeline"], description=task["description"])
-    if task["position"] == 1:
+    if task["steps"][0]["id"] == CREATE_WORKTREE:
         events.log(ctx, task["id"], "step_started", CREATE_WORKTREE, run_in="factory", model=None, effort=None)
         events.log(ctx, task["id"], "step_done", CREATE_WORKTREE)
+    engine.log_choices(ctx, task["id"], None, taken)
     if from_backlog:
         from . import backlog
         backlog.remove(ctx, from_backlog)

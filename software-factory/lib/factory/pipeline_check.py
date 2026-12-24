@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 
-from . import keys, loops
+from . import keys, loops, routes
 from .errors import FactoryError
-from .registry import CREATE_WORKTREE, is_valid_id, normalize_entry
+from .registry import CREATE_WORKTREE, is_choice, is_valid_id, normalize_entry, paths_of, places
 
 
 @dataclass
@@ -37,7 +37,8 @@ def check(reg, data, columns, save_level=None, hidden=()):
         error("A pipeline with `worktree: false` cannot have a `branch` input.")
     warned_git = set()
     entries = [normalize_entry(e) for e in data.get("steps") or []]
-    if not entries:
+    found = places(entries)
+    if not found:
         error("The pipeline has no step.")
     start = data.get("start_column")
     if start and start not in columns:
@@ -50,16 +51,17 @@ def check(reg, data, columns, save_level=None, hidden=()):
     rows = keys.start_rows(data)
     first_type = {name: (r["type"], r["source"]) for name, r in rows.items() if r["source"] == "input"}
     warned_types = set()
-    loop_keys = loops.keys_in_ranges(reg, entries)
-    for i, entry in enumerate(entries):
+    loop_keys = loops.keys_in_ranges(reg, found)
+
+    def check_entry(i, entry, in_path, rows):
         sid = entry.get("id")
         if sid == CREATE_WORKTREE and folder:
             error("`create-worktree` cannot be in a pipeline with `worktree: false`.")
-        elif sid == CREATE_WORKTREE and i != 0:
+        elif sid == CREATE_WORKTREE and (i != 0 or in_path):
             error("`create-worktree` is listed, but not as the first step.")
         if sid not in reg.steps:
             error(f"The step `{sid}` does not exist.")
-            continue
+            return
         step = reg.steps[sid]
         if sid in hidden and sid not in warned_hidden:
             warned_hidden.add(sid)
@@ -72,7 +74,7 @@ def check(reg, data, columns, save_level=None, hidden=()):
             leaves = reg.leaves(sid)
         except FactoryError as e:
             error(str(e))
-            continue
+            return
         for path in leaves:
             leaf = reg.steps.get(path[-1])
             if leaf is None:
@@ -95,6 +97,26 @@ def check(reg, data, columns, save_level=None, hidden=()):
                     warned_types.add(name)
                     warning(f"The key `{name}` is set with two types: {seen[0]} ({seen[1]}) and {out['type']} (step {leaf.id}).")
             keys.add_outputs(rows, leaf)
-    for level, message in loops.check(reg, data):
+        for key in routes.when_keys(entry):
+            if key not in rows and key not in loop_keys[i]:
+                warning(f"Step `{sid}`: no input, earlier step or factory key sets `{key}`, the key of `redirect`.")
+
+    leading = routes.leading_choices(entries)
+    index = 0
+    for n, entry in enumerate(entries):
+        if not is_choice(entry):
+            check_entry(index, entry, False, rows)
+            index += 1
+            continue
+        key = entry.get("choice")
+        if keys.is_key(key) and key not in rows and n not in leading:
+            warning(f"The choice on `{key}`: no input, earlier step or factory key sets `{key}`.")
+        for inner in paths_of(entry).values():
+            path_rows = dict(rows)
+            for step in inner:
+                check_entry(index, step, True, path_rows)
+                index += 1
+        keys.add_entry(reg, rows, entry)
+    for level, message in loops.check(reg, data) + routes.check(reg, data):
         problems.append(Problem(level, message))
     return problems

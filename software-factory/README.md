@@ -233,7 +233,7 @@ Step execution, inside a task session:
 - `factory done`: finish the current step.
 - `factory skip`: skip the current step, when it is not required.
 - `factory run-command`: run the command of the current `command` step. It prints the output and the exit code, then names each output that is not optional and still not set. The session never sets these outputs itself.
-- `factory goto <step_path> --reason <text>`: go back to an earlier step.
+- `factory goto <step> --reason <text>`: go to another step, before or after the current step. See [Manual jumps](#manual-jumps).
 - `factory config get <step> <key>`: read a step config value.
 - `factory config set <step> <key> <value>`: save a step config value.
 - `factory state get <key>`: read a task state value.
@@ -339,6 +339,8 @@ Send a pipeline or a step to someone as one file.
 - Right: the step detail. Click a step to see its manifest, its level, its file and its body.
 - Keys: click a step in the pipeline to see the keys available at its position.
 - Loop: "Edit" on a pipeline step shows the loop fields. Pick `back_to` from this step and the earlier steps, `while` from the keys available after the step, and `max`. A step with a loop shows a mark, for example "↺ write-spec ×2".
+- Redirect: "Edit" on a pipeline step also shows `name` and the redirect rules. A step with a redirect shows a mark, for example "⇢ write-spec, open-pr".
+- Choice: the editor shows a choice and its paths as read-only, and keeps it on save. Edit a choice in the pipeline file.
 - Step form: "New step" above the available steps opens it. The start screen of the editor has a "New step" button too. In the step detail, "Edit" changes a local or generic step, "Copy to local" copies a generic or built-in step to a local step with the same id, and "Duplicate" copies any step under a new id.
   - The form shows the fields of the manifest, a table for config keys, a table for outputs, and the prompt or the command. A `group` step shows a list of child steps. Drag them to change the order.
   - Next to the body, click a key to insert `{{<key>}}` in a prompt or `$FACTORY_KEY_<KEY>` in a command.
@@ -552,7 +554,7 @@ Below 900 px, an open column fills the page.
 The details refresh every 3 seconds while their column is open. They show:
 
 - The name, the ticket, the description, the status and the same buttons as the card.
-- **Pipeline**: every step of the pipeline. Done steps have a check, the current step says "now" and the loop count.
+- **Pipeline**: every step of the pipeline. Done steps have a check, the current step says "now" and the loop count. Skipped steps are gray. They are the steps of the other paths, the steps that a jump passed over and the steps that `factory skip` skipped.
 - **Details**: pipeline, ticket, MR, branch, base, worktree, created and updated times, the values of the task state and the artifacts.
 - **Timeline**: the events of the task, newest first, from `events.jsonl`. It shows the last 200 events. "Step done" shows how long the step took. A step that starts and ends in the same second shows only its "Step done" line. A finished step ends a block: the factory logs "Unblocked" before it.
 
@@ -684,7 +686,9 @@ A slash step is an `ai` step whose body starts with a slash command, for example
 
 - `id`, `description`
 - `inputs`: values asked at launch, each with a `type` and a `description`. A relative `file` path is resolved from the main repository.
-- `steps`: a list of entries with `id`, `with`, `model`, `effort`, `column` and `loop`.
+- `steps`: a list of entries with `id`, `with`, `model`, `effort`, `column`, `name`, `loop` and `redirect`. An entry can also be a choice. See [Choices](#choices).
+- `name`: another name for this entry, unique in the pipeline. It cannot be the id of a step. Redirects and `factory goto` accept it.
+- `redirect`: jump to another step when a task key has a value. See [Redirects](#redirects).
 - `loop`: repeat a range of steps while a task key is set.
   - `back_to`: this entry or an earlier entry. The loop range goes from there to this entry.
   - `while`: a task key name.
@@ -718,12 +722,77 @@ A slash step is an `ai` step whose body starts with a slash command, for example
 - A step inside the range that outputs the `while` key gets a footer line: "This step controls a loop. Set `<key>` to `none` when nothing is left." A clean round must reset the key, because task keys keep their values.
 - `factory status` and the dashboard card show "loop <n> of <max>".
 
+### Choices
+
+A choice selects one path from the value of a task key.
+
+```yaml
+steps:
+  - triage
+  - choice: kind
+    paths:
+      bug: [diagnose, fix-bug]
+      feature: [write-spec, implement]
+      docs: []
+    default: feature
+  - open-pr
+```
+
+- `choice`: the task key. The factory compares its value with the path names, as text.
+- `paths`: a map of path names to lists of entries. The other paths do not run. All paths join at the next entry. An empty path goes directly to the next entry.
+- `default`: optional. It names the path for all other values, and for a key that is not set.
+- A path can contain steps, group steps, `loop` and `redirect`. It cannot contain another choice.
+- Put a path name such as `yes`, `no`, `true` or `1` in quotes. Without quotes, YAML does not read it as text.
+- If the value has no path and there is no `default`, `factory done` and `factory skip` refuse to leave the step before the choice. They show the allowed values.
+- If an external wait ends without a valid value, the task stays on the step and is blocked. The message shows the allowed values.
+- If the choice is the first entry, its key must be an input of the pipeline. The launch fails if the value has no path.
+- The factory reads the key again each time the task reaches the choice.
+
+### Redirects
+
+A redirect jumps to another step, before or after the current step.
+
+```yaml
+steps:
+  - write-spec
+  - id: review
+    name: final-review
+    redirect:
+      - when: verdict
+        is: rewrite
+        to: write-spec
+        max: 3
+      - when: verdict
+        is: trivial
+        to: open-pr
+  - user-validation
+  - open-pr
+```
+
+- When `factory done` succeeds on the last step of the entry, the factory reads the rules in order. The first rule that matches wins. If no rule matches, the task goes to the next step.
+- `when`: a task key. `is`: the value that starts the jump, as text.
+- `to`: a step id or a `name`. The target is in the main list or in the same path. If an id matches several steps, `factory pipeline check` asks for a `name`.
+- `max`: the most jumps for this rule, from 1 to 20. A jump back needs it. At the limit, the task moves to the next step and is blocked, as with a loop.
+- The count of a rule goes back to 0 when the task jumps to a step before its range, as with a loop.
+- The factory makes the jump without the approval of the user. A skipped step never redirects.
+- One entry cannot have both `loop` and `redirect`.
+- A redirect can pass over a step with `required: true`. `factory pipeline check` shows a warning.
+
+### Manual jumps
+
+`factory goto <step> --reason <text>` needs the approval of the user.
+
+- The target is a step id, a name or a position, for example `4`. If it matches several steps, the command refuses and lists them with their positions.
+- It goes back or forward. It cannot pass over a step with `required: true`.
+- It enters a path only if the task took that path. To change the path, go back to the step before the choice, and set the key to another value.
+- The third jump to the same step blocks the task.
+
 ### Exclusive steps
 
 A step with `exclusive: <name>` uses a resource that only one task at a time can use, like an emulator.
 
 - Hold: the first task takes the resource when its step starts. Other tasks wait in a queue. They are `waiting_external`, but not for an external event: `factory poll` does not run their `done_check`, and `factory external-done` refuses them.
-- Release: the holder frees the resource when it leaves the step. This happens on `factory done`, `factory skip`, `factory goto`, a loop jump, the end of the pipeline and `factory delete`. If the next current step has the same exclusive name, the task keeps the resource. A session can free it earlier with `factory exclusive release <name>`, and take it again with `factory exclusive acquire <name>`. A paused task keeps it.
+- Release: the holder frees the resource when it leaves the step. This happens on `factory done`, `factory skip`, `factory goto`, a loop jump, a redirect, the end of the pipeline and `factory delete`. If the next current step has the same exclusive name, the task keeps the resource. A session can free it earlier with `factory exclusive release <name>`, and take it again with `factory exclusive acquire <name>`. A paused task keeps it.
 - Handover: when the resource is free, the first waiting task gets it. The factory sends its session a message. A paused task is passed over.
 - Force: `factory exclusive release <name> --force` frees a resource that a stuck task holds. The menu action "Release a shared resource" and the "Release" button do the same.
 - Scope: the name is per repository. The state is in `.factory/exclusive/<name>.json`.
@@ -745,7 +814,12 @@ A task session may end its turn to ask you a question. The factory notices it wi
 Each task logs its events in `.factory/tasks/<id>/events.jsonl`, one JSON object per line. Loops add two events:
 
 - `loop_back`: the loop jumped back. It has `entry`, `to` (the target step), `round` (the jump number) and `max`.
-- `loop_limit`: the loop reached `max` with the key still set. It has `entry` and `key`.
+- `loop_limit`: the loop or the redirect reached `max`, and the key still asks for a jump. It has `entry` and `key`.
+
+Choices and redirects add two events:
+
+- `choice_taken`: the task took a path. It has `key`, `value` and `path`.
+- `redirected`: a redirect jumped. It has `entry`, `key`, `value` and `to`. With `max`, it also has `round` and `max`.
 
 Exclusive steps add `exclusive_wait`, `exclusive_start`, `exclusive_release`, `exclusive_acquire` and `exclusive_forced`. Each has `name`.
 

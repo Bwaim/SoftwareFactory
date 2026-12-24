@@ -6,7 +6,7 @@ NOT_SET = "(not set)"
 IF_NEEDED = [
     "If needed:",
     '- If you cannot continue without the user, run `factory block "<question>"`, ask the user, then run `factory unblock` when the user answers.',
-    "- Only after the user approves: skip this step with `factory skip`, or go back to an earlier step with `factory goto <step path> --reason \"<why>\"`.",
+    "- Only after the user approves: skip this step with `factory skip`, or move to another step with `factory goto <step id, name or position> --reason \"<why>\"`.",
 ]
 SESSION_END = "When the step is done, run `factory done`."
 WAIT_END = "When the actions of this step are done, run `factory wait`. The factory tells you when the external event happens."

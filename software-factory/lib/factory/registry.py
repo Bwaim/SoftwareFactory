@@ -29,6 +29,75 @@ def normalize_entry(e):
     return {"id": e} if isinstance(e, str) else dict(e or {})
 
 
+def is_choice(entry):
+    return "choice" in entry or "paths" in entry
+
+
+def paths_of(entry):
+    paths = entry.get("paths")
+    found = {}
+    for name, inner in paths.items() if isinstance(paths, dict) else []:
+        steps = [normalize_entry(e) for e in inner if isinstance(e, (str, dict))] if isinstance(inner, list) else []
+        found[name] = [e for e in steps if not is_choice(e)]
+    return found
+
+
+def apart(a, b):
+    return a[0] is not None and a[0] == b[0] and a[1] != b[1]
+
+
+@dataclass(frozen=True)
+class Place:
+    entry: dict
+    choice: int | None = None
+    path: str | None = None
+
+    @property
+    def where(self):
+        return self.choice, self.path
+
+
+def places(entries):
+    found, choices = [], 0
+    for entry in entries:
+        if not is_choice(entry):
+            found.append(Place(entry))
+            continue
+        found += [Place(e, choices, name) for name, inner in paths_of(entry).items() for e in inner]
+        choices += 1
+    return found
+
+
+def step_where(step):
+    return step.get("choice"), step.get("choice_path")
+
+
+def is_last(found, i):
+    return all(apart(found[i].where, place.where) for place in found[i + 1:])
+
+
+def find_entries(found, target):
+    if not isinstance(target, str):
+        return []
+    return [i for i, place in enumerate(found) if target in (place.entry.get("id"), place.entry.get("name"))]
+
+
+def step_entries(data):
+    steps = data.get("steps") if isinstance(data, dict) else None
+    if not isinstance(steps, list):
+        return []
+    return [place.entry for place in places([normalize_entry(e) for e in steps if isinstance(e, (str, dict))])]
+
+
+def spans(reg, found):
+    ranges, position = [], 0
+    for place in found:
+        end = position + len(reg.leaves(place.entry["id"]))
+        ranges.append((position, end - 1))
+        position = end
+    return ranges
+
+
 @dataclass
 class Step:
     id: str
@@ -214,16 +283,22 @@ class Registry:
 
     def expand(self, pipeline):
         snapshot = []
-        for entry in pipeline.run_entries:
+        for place in places(pipeline.run_entries):
+            entry = place.entry
             for i, path in enumerate(self.leaves(entry["id"])):
-                snapshot.append({
+                step = {
                     "id": path[-1],
                     "path": path,
                     "with": dict(entry.get("with") or {}),
                     "column": entry.get("column") if i == 0 else None,
                     "model": entry.get("model"),
                     "effort": entry.get("effort"),
-                })
+                }
+                if place.choice is not None:
+                    step.update(choice=place.choice, choice_path=place.path)
+                if i == 0 and entry.get("name"):
+                    step["name"] = entry["name"]
+                snapshot.append(step)
         return snapshot
 
     def categories(self):

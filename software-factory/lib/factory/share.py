@@ -9,7 +9,7 @@ import yaml
 
 from . import catalog, hidden, install_files, pipeline_check, requires, step_delete
 from .errors import FactoryError
-from .registry import Registry, all_pipeline_files, is_valid_id, level_roots, normalize_entry, parse_step_text
+from .registry import Registry, all_pipeline_files, is_choice, is_valid_id, level_roots, normalize_entry, parse_step_text, step_entries
 from .step_format import validate
 
 FORMAT = "software-factory-bundle"
@@ -138,7 +138,7 @@ def export(ctx, kind, item_id):
     warnings = []
     found = {}
     if kind == "pipeline":
-        collect_steps(reg, [e.get("id") for e in item.entries], found, warnings)
+        collect_steps(reg, [e.get("id") for e in step_entries(item.data)], found, warnings)
         main = {"path": f"pipelines/{item_id}.yaml", "role": "pipeline", "text": read_text(item.path)}
     else:
         collect_steps(reg, [item_id], found, warnings)
@@ -172,6 +172,19 @@ def check_entries(path, field, entries):
         raise FactoryError(f"{path}: `{field}` must be a list of step ids or of mappings with an `id`.")
 
 
+def check_pipeline_entries(path, entries):
+    if not isinstance(entries, list):
+        return check_entries(path, "steps", entries)
+    choices = [e for e in entries if isinstance(e, dict) and is_choice(e)]
+    check_entries(path, "steps", [e for e in entries if e not in choices])
+    for choice in choices:
+        paths = choice.get("paths")
+        if not isinstance(paths, dict):
+            raise FactoryError(f"{path}: `paths` must be a map of path names to lists of steps.")
+        for name, inner in paths.items():
+            check_entries(path, f"paths.{name}", inner)
+
+
 def check_step(path, sid, text):
     normalized = text.replace("\r\n", "\n")
     try:
@@ -203,7 +216,7 @@ def check_pipeline(path, pid, text):
     found = data.get("id") or pid
     if found != pid:
         raise FactoryError(f"{path}: the pipeline id `{found}` must equal the file name `{pid}`.")
-    check_entries(path, "steps", data.get("steps"))
+    check_pipeline_entries(path, data.get("steps"))
     if data.get("inputs") is not None and not isinstance(data["inputs"], dict):
         raise FactoryError(f"{path}: `inputs` must be a mapping of input names.")
     return {**data, "id": pid}
@@ -386,7 +399,7 @@ def import_warnings(ctx, parsed, target, reg):
     for sid in parsed.steps:
         warnings += shadow_warnings("step", sid, target, [s.level for s in reg.variants.get(sid, [])])
     if parsed.pipeline is not None:
-        roots = [normalize_entry(e).get("id") for e in parsed.pipeline.get("steps") or []]
+        roots = [e.get("id") for e in step_entries(parsed.pipeline)]
     else:
         roots = [parsed.id]
     roots += [normalize_entry(c).get("id") for m, _ in parsed.steps.values() if m.get("type") == "group"

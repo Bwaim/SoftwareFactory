@@ -291,11 +291,12 @@ def task_from_pipeline(inited, pid, tid="t1", worktree=None, **fields):
     from factory.registry import Registry
     ctx = repo.load_ctx(cwd=inited.repo)
     reg = Registry.load(ctx)
-    from factory import loops
+    from factory import loops, routes
     pipeline = reg.pipeline(pid)
     snapshot = reg.expand(pipeline)
     position = 1 if snapshot and snapshot[0]["id"] == "create-worktree" else 0
     fields.setdefault("loops", loops.snapshot(reg, pipeline))
+    fields = {**routes.snapshot(reg, pipeline), **fields}
     return make_task(ctx, tid=tid, worktree=worktree, steps=snapshot, position=position, pipeline=pid, **fields)
 
 

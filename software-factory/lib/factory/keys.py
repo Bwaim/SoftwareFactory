@@ -130,6 +130,24 @@ def add_outputs(rows, leaf):
         put(rows, name, out["type"], f"step {leaf.id}", "maybe" if out["optional"] else "always")
 
 
+def add_entry(reg, rows, entry):
+    from .registry import is_choice, paths_of
+    if not is_choice(entry):
+        for leaf in entry_leaves(reg, entry):
+            add_outputs(rows, leaf)
+        return
+    path_rows = []
+    for inner in paths_of(entry).values():
+        path_rows.append({})
+        for step in inner:
+            add_entry(reg, path_rows[-1], step)
+    before = {name for name, row in rows.items() if row["set"] == "always"}
+    for found in path_rows:
+        for name, row in found.items():
+            always = name in before or all(name in other and other[name]["set"] == "always" for other in path_rows)
+            put(rows, name, row["type"], row["source"], "always" if always else "maybe")
+
+
 def available(reg, data, at=None):
     from .errors import FactoryError
     entries = pipeline_entries(data)
@@ -139,6 +157,5 @@ def available(reg, data, at=None):
         raise FactoryError(f"The position must be between 1 and {last}.")
     rows = start_rows(data)
     for entry in entries[:at - 1]:
-        for leaf in entry_leaves(reg, entry):
-            add_outputs(rows, leaf)
+        add_entry(reg, rows, entry)
     return list(rows.values())

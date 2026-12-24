@@ -1,6 +1,6 @@
 from . import fsio, install_files, repo, requires
 from .errors import FactoryError
-from .registry import Registry, parse_step_text
+from .registry import Registry, parse_step_text, step_entries
 
 CATALOG = repo.PLUGIN_ROOT / "catalog"
 
@@ -24,7 +24,7 @@ def catalog_items():
     for p in sorted((CATALOG / "pipelines").glob("*.yaml")):
         data = fsio.read_yaml(p, {})
         out.append({"kind": "pipeline", "id": data["id"], "category": "pipeline", "description": data.get("description", ""),
-                    "requires": [], "steps": [s if isinstance(s, str) else s["id"] for s in data.get("steps", [])]})
+                    "requires": [], "steps": [e["id"] for e in step_entries(data)]})
     for p in sorted((CATALOG / "steps").glob("*.md")):
         manifest, _ = parse_step_text(p.read_text(), p)
         out.append({"kind": "step", "id": manifest["id"], "category": manifest.get("category", ""),
