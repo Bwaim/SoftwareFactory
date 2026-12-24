@@ -93,6 +93,10 @@ elif args[:2] == ["tab", "create"]:
     workspace_id = option("--workspace") or "w0"
     tab_pane = {"pane_id": f"{workspace_id}:p2", "workspace_id": workspace_id, "tab_id": f"{workspace_id}:t2"}
     print(json.dumps({"result": {"tab": {"tab_id": f"{workspace_id}:t2"}, "root_pane": tab_pane}}))
+elif args[:2] == ["agent", "start"] and len([c for c in logged() if c[:2] == ["agent", "start"]]) <= int(os.environ.get("FAKE_HERDR_BUSY_STARTS", "0")):
+    busy = {"error": {"code": "agent_pane_busy", "message": "agent target pane is not an available shell"}}
+    print(json.dumps(busy), file=getattr(sys, os.environ.get("FAKE_HERDR_BUSY_STREAM", "stderr")))
+    sys.exit(1)
 elif args[:2] == ["agent", "start"] and mode == "trust":
     print(json.dumps({"error": {"code": "agent_not_ready"}}))
     sys.exit(1)

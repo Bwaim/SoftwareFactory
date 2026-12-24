@@ -6,6 +6,7 @@ import pytest
 
 from conftest import SF
 from factory import repo
+from factory.adapters import herdr
 from factory.adapters.base import AdapterError
 from factory.adapters.herdr import HerdrAdapter
 
@@ -111,6 +112,47 @@ def test_trust_dialog_reported_and_cleaned(herdr_env, origin_repo, monkeypatch):
     with pytest.raises(AdapterError, match="trust the folder .*wt.*Open Claude once in the main repository"):
         adapter.start_session("t3", origin_repo / "wt", "p", [])
     assert closed(calls()) == ["w9"]
+
+
+def start_calls(calls):
+    return [c for c in calls if c[:2] == ["agent", "start"]]
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_start_retried_until_the_shell_is_ready(herdr_env, origin_repo, monkeypatch, stream):
+    adapter, calls = herdr_env
+    monkeypatch.setattr(herdr, "SHELL_RETRY_PAUSE_SECONDS", 0.01)
+    monkeypatch.setenv("FAKE_HERDR_BUSY_STARTS", "2")
+    monkeypatch.setenv("FAKE_HERDR_BUSY_STREAM", stream)
+    handle = adapter.start_session("t1", origin_repo / "wt", "p", [])
+    assert handle == {"agent": "t1", "workspace": "w9", "tab": "w9:t1"}
+    assert len(start_calls(calls())) == 3
+    assert calls()[-1] == ["agent", "prompt", "t1", "p"]
+
+
+def test_start_fails_when_the_shell_stays_busy(herdr_env, origin_repo, monkeypatch):
+    adapter, calls = herdr_env
+    monkeypatch.setattr(herdr, "SHELL_READY_LIMIT_SECONDS", 1)
+    monkeypatch.setattr(herdr, "SHELL_RETRY_PAUSE_SECONDS", 0.01)
+    monkeypatch.setenv("FAKE_HERDR_BUSY_STARTS", "50")
+    monkeypatch.setenv("FAKE_HERDR_OTHER_TAB", "1")
+    with pytest.raises(AdapterError) as error:
+        adapter.start_session("t1", origin_repo / "wt", "p", [])
+    assert str(error.value) == (
+        "The shell in the new Herdr tab was not ready after 1 seconds. "
+        "Check that your shell startup files do not wait for input or run a slow command, then launch again."
+    )
+    assert 1 < len(start_calls(calls())) < 50
+    assert calls()[-1] == ["tab", "close", "w9:t1"]
+
+
+def test_start_not_retried_after_another_error(herdr_env, origin_repo, monkeypatch):
+    adapter, calls = herdr_env
+    monkeypatch.setenv("FAKE_HERDR_MODE", "trust")
+    monkeypatch.setenv("FAKE_HERDR_SCREEN", "ready")
+    with pytest.raises(AdapterError, match="herdr agent start failed: .*agent_not_ready"):
+        adapter.start_session("t1", origin_repo / "wt", "p", [])
+    assert len(start_calls(calls())) == 1
 
 
 def test_state_gone(herdr_env, monkeypatch):
