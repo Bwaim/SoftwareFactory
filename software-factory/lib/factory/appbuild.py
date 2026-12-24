@@ -37,13 +37,13 @@ def is_current(app, executable, stamp):
     return bool(info) and info.get(STAMP_KEY) == stamp and (app / "Contents" / "MacOS" / executable).exists()
 
 
-def build(app, source, executable, plist):
+def build(app, sources, executable, plist):
     app.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=app.parent, prefix=".captn-build-") as work:
         bundle = Path(work) / app.name
         (bundle / "Contents" / "MacOS").mkdir(parents=True)
         (bundle / "Contents" / "Resources").mkdir()
-        subprocess.run(["swiftc", "-O", str(source), "-o", str(bundle / "Contents" / "MacOS" / executable)],
+        subprocess.run(["swiftc", "-O", *map(str, sources), "-o", str(bundle / "Contents" / "MacOS" / executable)],
                        check=True, capture_output=True, timeout=BUILD_TIMEOUT_SECONDS)
         shutil.copyfile(ICON, bundle / "Contents" / "Resources" / "AppIcon.icns")
         with open(bundle / "Contents" / "Info.plist", "wb") as f:

@@ -74,7 +74,7 @@ def ensure_app():
     with fsio.locked(lock_path()):
         if not appbuild.is_current(app, EXECUTABLE, stamp()):
             try:
-                appbuild.build(app, SWIFT_SOURCE, EXECUTABLE, info_plist())
+                appbuild.build(app, [SWIFT_SOURCE], EXECUTABLE, info_plist())
             except (OSError, subprocess.SubprocessError):
                 return None
             if not os.environ.get("FACTORY_NOTIFIER_APP"):
