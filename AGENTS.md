@@ -25,7 +25,7 @@ Run all test commands from `software-factory/`.
 
 - During work, run only the related test files: `uv run --with pytest --with pyyaml pytest tests/<file>.py`
 - After a change to `software-factory/lib/factory/adapters/herdr.py` or `software-factory/tests/fake_herdr.py`, run the smoke script against a real Herdr: `uv run --with pyyaml python tests/smoke_herdr.py`
-- Run the full suite once, at the end: `uv run --with pytest --with pyyaml --with pytest-xdist pytest -n auto`
+- Run the full suite once, after the review fixes and before the push: `uv run --with pytest --with pyyaml --with pytest-xdist pytest -n auto`. Do not run it before the review, even if a skill says so. Run it again only if a rebase brings new commits from `origin/main`.
 - If the branch changes only Markdown files outside `software-factory/`, skip all tests. Compare with `origin/main` and include uncommitted changes.
 - Run the full suite in the background. It takes about 3 minutes on a 12-core Mac.
 - Run only one full suite at a time on the machine, because it uses all the cores.
