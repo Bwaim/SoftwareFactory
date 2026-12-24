@@ -22,7 +22,7 @@ def step_rows(task):
             where = "todo"
         row = {"index": i, "id": entry["id"], "path": entry["path"], "state": where}
         if parallel.is_member(task, i):
-            row.update(name=parallel.handle(entry), parallel=entry["parallel"], parallel_label=parallel.label(task, i))
+            row.update(name=parallel.step_name(entry), parallel=entry["parallel"], parallel_label=parallel.label(task, i))
         rows.append(row)
     return rows
 

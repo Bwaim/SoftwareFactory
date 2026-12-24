@@ -245,7 +245,13 @@ def test_the_card_and_the_status_show_the_progress(steps, entry, label):
     assert f"Step: {label} (1 of 2 done)" in run("status").stdout
 
 
-def test_the_detail_groups_the_steps_of_the_entry(steps):
+def test_the_detail_keeps_the_steps_together_of_the_entry(steps):
     reviewing(steps)
     found = [(s["id"], s.get("parallel_label")) for s in row(steps)["steps"]]
     assert found == [("build", None), ("standards", "reviews"), ("spec", "reviews"), ("ship", None)]
+
+
+def test_a_skip_before_the_start_points_to_next(steps):
+    run = reviewing(steps)
+    out = run("skip", "spec").stdout
+    assert "Run `factory next` to start the open steps: `standards`" in out

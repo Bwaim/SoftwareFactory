@@ -11,9 +11,9 @@ def is_set(value):
 
 
 def loop_targets(place):
-    if place.group is None:
+    if place.parallel_entry is None:
         return [place.entry.get("id")]
-    return [place.entry.get("id"), place.entry.get("name"), place.group_name]
+    return [place.entry.get("id"), place.entry.get("name"), place.parallel_name]
 
 
 def back_index(found, i, back_to):
@@ -183,7 +183,7 @@ def check(reg, data):
     found = places(keys.pipeline_entries(data))
     problems, ranges = [], []
     for i, place in enumerate(found):
-        if "loop" in place.entry and place.group is None:
+        if "loop" in place.entry and place.parallel_entry is None:
             check_one(reg, found, i, problems, ranges)
     for a in range(len(ranges)):
         for b in range(a + 1, len(ranges)):

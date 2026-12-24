@@ -184,7 +184,7 @@ def next_parallel(ctx, tid, task):
         return render_missing(f"Parallel entry `{state.step_path_str(task)}`", lines)
     if task.get("started") != task["position"]:
         task = start_parallel(ctx, tid, runs)
-    return render.parallel_text(state.step_path_str(task), [(parallel.handle(run[1]), subagent_call(task, *run)) for run in runs])
+    return render.parallel_text(state.step_path_str(task), [(parallel.step_name(run[1]), subagent_call(task, *run)) for run in runs])
 
 
 def next_step(ctx, tid):
@@ -375,6 +375,17 @@ def forward(t, reason=None):
     return taken
 
 
+def close_step(t, index, skipping):
+    in_parallel = parallel.is_current(t)
+    if in_parallel:
+        require_open_step(t, index)
+    if skipping:
+        routes.mark_skipped(t, index)
+    elif in_parallel:
+        parallel.close(t, index)
+    return in_parallel and bool(parallel.open_positions(t))
+
+
 def move(ctx, tid, event_type, position, statuses, first_event, decide=None, require=None, stay_without_path=False,
          index=None):
     info = {}
@@ -387,13 +398,7 @@ def move(ctx, tid, event_type, position, statuses, first_event, decide=None, req
         info.clear()
         info.update(kind="step", column=t["column"], path=state.step_path_str(t, index), taken=[])
         was_blocked = t["status"] == "blocked"
-        if parallel.is_current(t):
-            require_open_step(t, index)
-        if event_type == "step_skipped":
-            routes.mark_skipped(t, index)
-        elif parallel.is_current(t):
-            parallel.close(t, index)
-        if parallel.is_current(t) and parallel.open_positions(t):
+        if close_step(t, index, event_type == "step_skipped"):
             info["kind"] = "partial"
             events.log(ctx, tid, event_type, info["path"])
             return
@@ -433,6 +438,8 @@ def log_finished(ctx, tid, info):
 
 
 def stepped(ctx, tid, task, info):
+    if info["kind"] == "partial" and task.get("started") != task["position"]:
+        return f"Step `{info['path']}` closed. Run `{cmd(task, 'next')}` to start the open steps: {parallel.open_names(task)}."
     if info["kind"] == "partial":
         return (f"Step `{info['path']}` closed. Open steps of `{state.step_path_str(task)}`: {parallel.open_names(task)}. "
                 "When a subagent ends, read its report, then run `factory done <step>`.")

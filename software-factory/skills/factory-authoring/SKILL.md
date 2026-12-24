@@ -302,7 +302,7 @@ steps:
 
 - `parallel`: a list of at least 2 steps. A step can have `id`, `name`, `with`, `model` and `effort`. The entry can also have `name` and `column`.
 - Use it only for work that does not edit the same files, such as reviews. The factory does not protect the files.
-- Only `ai` steps with `run_in: subagent` are allowed. `factory pipeline check` refuses session steps, slash steps, `command` steps, `group` steps, and steps with `wait_external` or `exclusive`.
+- Use only `ai` steps with `run_in: subagent`. `factory pipeline check` refuses session steps, slash steps, `command` steps, `group` steps, and steps with `wait_external` or `exclusive`.
 - Put it in the main list or in a path of a choice. It cannot contain a choice or another parallel entry.
 - Give each step its own output keys, for example `standards_findings` and `spec_findings`. Two steps that set the same key are an error. The next step can use all the keys.
 - A step must not use a key that another step of the same entry sets. The check shows a warning.

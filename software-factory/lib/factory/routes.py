@@ -221,8 +221,8 @@ def check_names(reg, found, error):
             used.add(name)
 
     for place in found:
-        if place.group and place.leads and "name" in place.group:
-            check_name("The parallel entry", place.group["name"])
+        if place.parallel_entry and place.is_first and "name" in place.parallel_entry:
+            check_name("The parallel entry", place.parallel_entry["name"])
         if "name" in place.entry:
             check_name(f"Step `{place.entry.get('id')}`", place.entry["name"])
 
@@ -314,7 +314,7 @@ def check(reg, data):
     found = places(entries)
     check_names(reg, found, error)
     for i, place in enumerate(found):
-        if "redirect" in place.entry and place.group is None:
+        if "redirect" in place.entry and place.parallel_entry is None:
             check_redirect(reg, found, i, error, warning)
     return problems
 

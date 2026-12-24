@@ -555,7 +555,7 @@ Below 900 px, an open column fills the page.
 The details refresh every 3 seconds while their column is open. They show:
 
 - The name, the ticket, the description, the status and the same buttons as the card.
-- **Pipeline**: every step of the pipeline. Done steps have a check, the current step says "now" and the loop count. Skipped steps are gray. They are the steps of the other paths, the steps that a jump passed over and the steps that `factory skip` skipped. Parallel steps are grouped under their entry, and each one shows running, done or skipped.
+- **Pipeline**: every step of the pipeline. Done steps have a check, the current step says "now" and the loop count. Skipped steps are gray. They are the steps of the other paths, the steps that a jump passed over and the steps that `factory skip` skipped. Parallel steps show under the name of their entry, and each one shows running, done or skipped.
 - **Details**: pipeline, ticket, MR, branch, base, worktree, created and updated times, the values of the task state and the artifacts.
 - **Timeline**: the events of the task, newest first, from `events.jsonl`. It shows the last 200 events. "Step done" shows how long the step took. A step that starts and ends in the same second shows only its "Step done" line. A finished step ends a block: the factory logs "Unblocked" before it.
 
@@ -775,10 +775,10 @@ steps:
 - When a subagent ends, the session runs `factory done <step>`. The factory tests the outputs and the done check of that step only.
 - The task goes to the next entry when every step is done or skipped.
 - If a step fails, the other steps continue. The session runs `factory next` again to get the prompts of the open steps.
-- `factory block` blocks the whole task. The session can still close the other steps.
+- `factory block` blocks the whole task. The session can still close the other steps. The task stays blocked until `factory unblock`, or until the last open step closes.
 - A jump to the entry, or to a step inside it, starts all its steps again.
 - The entry and its steps cannot have `loop` or `redirect`. Put them on the next step.
-- Two parallel steps cannot set the same key. A step cannot use a key that another step of the entry sets in the same round.
+- Two parallel steps cannot set the same key. `factory pipeline check` warns when a step uses a key that only another step of the same entry sets.
 - To use the same step two times, give each use its own `name`. Then run `factory done <name>`.
 - The factory does not protect files that two steps edit. Use parallel steps only for work that does not edit the same files, such as reviews.
 

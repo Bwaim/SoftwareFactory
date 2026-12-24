@@ -1,9 +1,9 @@
 def span(task, index):
     steps = task["steps"]
-    group = steps[index].get("parallel") if index < len(steps) else None
-    if group is None:
+    entry = steps[index].get("parallel") if index < len(steps) else None
+    if entry is None:
         return range(index, index + 1)
-    members = [i for i, step in enumerate(steps) if step.get("parallel") == group]
+    members = [i for i, step in enumerate(steps) if step.get("parallel") == entry]
     return range(members[0], members[-1] + 1)
 
 
@@ -15,7 +15,7 @@ def is_current(task):
     return is_member(task, task["position"])
 
 
-def handle(step):
+def step_name(step):
     return step.get("name") or step["id"]
 
 
@@ -34,7 +34,7 @@ def close(task, index):
 
 def label(task, index):
     steps = task["steps"]
-    return steps[index].get("parallel_name") or ", ".join(handle(steps[i]) for i in span(task, index))
+    return steps[index].get("parallel_name") or ", ".join(step_name(steps[i]) for i in span(task, index))
 
 
 def progress(task):
@@ -43,4 +43,4 @@ def progress(task):
 
 
 def open_names(task):
-    return ", ".join(f"`{handle(task['steps'][i])}`" for i in open_positions(task))
+    return ", ".join(f"`{step_name(task['steps'][i])}`" for i in open_positions(task))

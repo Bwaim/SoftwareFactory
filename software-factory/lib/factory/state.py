@@ -102,7 +102,7 @@ def step_path_str(task, pos=None):
     if pos >= len(task["steps"]):
         return "(finished)"
     if parallel.is_member(task, pos):
-        return parallel.handle(task["steps"][pos])
+        return parallel.step_name(task["steps"][pos])
     return " > ".join(task["steps"][pos]["path"])
 
 

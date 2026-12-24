@@ -54,6 +54,7 @@ def check(reg, data, columns, save_level=None, hidden=()):
     loop_keys = loops.keys_in_ranges(reg, found)
 
     def check_entry(i, entry, in_path, rows, siblings=None):
+        in_parallel = siblings is not None
         sid = entry.get("id")
         if sid == CREATE_WORKTREE and folder:
             error("`create-worktree` cannot be in a pipeline with `worktree: false`.")
@@ -66,8 +67,7 @@ def check(reg, data, columns, save_level=None, hidden=()):
         if sid in hidden and sid not in warned_hidden:
             warned_hidden.add(sid)
             warning(f"A hidden step is used: `{sid}`.")
-        own_column = siblings is None
-        if own_column and entry.get("column") and entry["column"] not in columns:
+        if not in_parallel and entry.get("column") and entry["column"] not in columns:
             error(f"Step `{sid}` uses the column `{entry['column']}`, which is not in the board columns.")
         if (save_level or data.get("_level")) == "generic" and step.level == "local":
             warning(f"This generic pipeline uses the local step `{sid}`.")
@@ -84,7 +84,7 @@ def check(reg, data, columns, save_level=None, hidden=()):
             if folder and leaf.category == "git" and leaf.id not in warned_git:
                 warned_git.add(leaf.id)
                 warning(f"The step `{leaf.id}` is a git step, and the pipeline has `worktree: false`.")
-            if own_column and leaf.column and leaf.column not in columns:
+            if not in_parallel and leaf.column and leaf.column not in columns:
                 error(f"Step `{leaf.id}` uses the column `{leaf.column}`, which is not in the board columns.")
             if (entry.get("model") or entry.get("effort")) and leaf.run_in == "session":
                 warning(f"Step `{leaf.id}` runs in the session. Its `model` and `effort` have no effect.")

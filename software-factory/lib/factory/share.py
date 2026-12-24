@@ -175,10 +175,10 @@ def check_entries(path, field, entries):
 def check_steps(path, field, entries):
     if not isinstance(entries, list):
         return check_entries(path, field, entries)
-    groups = [e for e in entries if isinstance(e, dict) and is_parallel(e)]
-    check_entries(path, field, [e for e in entries if e not in groups])
-    for group in groups:
-        check_entries(path, "parallel", group["parallel"])
+    parallels = [e for e in entries if isinstance(e, dict) and is_parallel(e)]
+    check_entries(path, field, [e for e in entries if e not in parallels])
+    for entry in parallels:
+        check_entries(path, "parallel", entry["parallel"])
 
 
 def check_pipeline_entries(path, entries):

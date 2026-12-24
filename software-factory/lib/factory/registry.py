@@ -66,34 +66,34 @@ class Place:
     choice: int | None = None
     path: str | None = None
     parallel: int | None = None
-    group: dict | None = None
-    leads: bool = True
+    parallel_entry: dict | None = None
+    is_first: bool = True
 
     @property
     def where(self):
         return self.choice, self.path
 
     @property
-    def group_name(self):
-        return self.group.get("name") if self.group else None
+    def parallel_name(self):
+        return self.parallel_entry.get("name") if self.parallel_entry else None
 
     @property
     def column(self):
-        if self.group is None:
+        if self.parallel_entry is None:
             return self.entry.get("column")
-        return self.group.get("column") if self.leads else None
+        return self.parallel_entry.get("column") if self.is_first else None
 
 
 def places(entries):
-    found, choices, groups = [], 0, 0
+    found, choices, parallels = [], 0, 0
 
     def add(entry, choice=None, path=None):
-        nonlocal groups
+        nonlocal parallels
         if not is_parallel(entry):
             found.append(Place(entry, choice, path))
             return
-        found.extend(Place(e, choice, path, groups, entry, i == 0) for i, e in enumerate(parallel_steps(entry)))
-        groups += 1
+        found.extend(Place(e, choice, path, parallels, entry, i == 0) for i, e in enumerate(parallel_steps(entry)))
+        parallels += 1
 
     for entry in entries:
         if not is_choice(entry):
@@ -107,7 +107,7 @@ def places(entries):
 
 
 def first_of(found, i):
-    while not found[i].leads:
+    while not found[i].is_first:
         i -= 1
     return i
 
@@ -124,7 +124,7 @@ def find_entries(found, target):
     if not isinstance(target, str):
         return []
     return list(dict.fromkeys(first_of(found, i) for i, place in enumerate(found)
-                              if target in (place.entry.get("id"), place.entry.get("name"), place.group_name)))
+                              if target in (place.entry.get("id"), place.entry.get("name"), place.parallel_name)))
 
 
 def step_places(data):
@@ -346,7 +346,7 @@ class Registry:
                 if place.choice is not None:
                     step.update(choice=place.choice, choice_path=place.path)
                 if place.parallel is not None:
-                    step.update(parallel=place.parallel, parallel_name=place.group_name)
+                    step.update(parallel=place.parallel, parallel_name=place.parallel_name)
                 if i == 0 and entry.get("name"):
                     step["name"] = entry["name"]
                 snapshot.append(step)
