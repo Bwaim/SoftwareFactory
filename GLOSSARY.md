@@ -15,3 +15,15 @@ _Avoid_: Backlog issue, backlog item
 **Schedule**:
 A saved launch of a pipeline with days and a time, stored in `.factory/schedules.yaml`. It runs only on machines where it is turned on, while CAPTN's local server runs.
 _Avoid_: Cron job, recurring task
+
+**Choice**:
+A point in a pipeline where the value of a task key selects one **path**. The other paths do not run. All paths join at the next step after the choice.
+_Avoid_: Branch, fork, condition
+
+**Path**:
+A named list of steps inside a **choice**.
+_Avoid_: Branch (it means the git branch)
+
+**Redirect**:
+A jump to a named step, before or after the current step, that the pipeline defines and the value of a task key starts.
+_Avoid_: Goto (it is the manual jump that the user approves), branch
