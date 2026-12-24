@@ -1,7 +1,7 @@
 import pytest
 
 from conftest import events, task_from_pipeline, task_json, write_pipeline, write_step
-from factory import engine, repo, state
+from factory import engine, repo, session, state
 from factory.errors import FactoryError
 
 
@@ -97,3 +97,45 @@ def test_end_wait_twice_ends_once(inited, monkeypatch):
         engine.end_wait(ctx, "t1", "check")
     assert task_json(ctx.fdir, "t1")["position"] == start + 1
     assert [e["type"] for e in events(ctx.fdir, "t1")].count("external_event") == 1
+
+
+def awaiting_approval(inited, manifest):
+    write_step(inited.fdir, "user-validation", manifest)
+    write_step(inited.fdir, "after", {})
+    write_pipeline(inited.fdir, {"id": "ap", "steps": ["user-validation", "after"]})
+    task_from_pipeline(inited, "ap")
+    inited.factory("next", "--task", "t1")
+    assert task_json(inited.fdir, "t1")["status"] == "awaiting_approval"
+    return repo.load_ctx(cwd=inited.repo)
+
+
+def test_done_racing_with_request_changes_keeps_the_step_open(inited, monkeypatch):
+    ctx = awaiting_approval(inited, {})
+    start = task_json(ctx.fdir, "t1")["position"]
+    interfere_once(monkeypatch, lambda: engine.request_changes(ctx, "t1", "more"))
+    with pytest.raises(FactoryError, match="has not started"):
+        engine.done(ctx, "t1")
+    assert task_json(ctx.fdir, "t1")["position"] == start
+    assert "step_done" not in [e["type"] for e in events(ctx.fdir, "t1")]
+
+
+def test_wait_racing_with_request_changes_does_not_wait(inited, monkeypatch):
+    ctx = awaiting_approval(inited, {"wait_external": True})
+    interfere_once(monkeypatch, lambda: engine.request_changes(ctx, "t1", "more"))
+    with pytest.raises(FactoryError, match="has not started"):
+        engine.wait(ctx, "t1")
+    assert task_json(ctx.fdir, "t1")["status"] == "active"
+    assert "waiting_started" not in [e["type"] for e in events(ctx.fdir, "t1")]
+
+
+def test_wait_racing_with_pause_keeps_the_task_paused(inited, monkeypatch):
+    write_step(inited.fdir, "qa", {"wait_external": True})
+    write_pipeline(inited.fdir, {"id": "wp", "steps": ["qa"]})
+    task_from_pipeline(inited, "wp")
+    inited.factory("next", "--task", "t1")
+    ctx = repo.load_ctx(cwd=inited.repo)
+    interfere_once(monkeypatch, lambda: session.pause(ctx, "t1"))
+    with pytest.raises(FactoryError, match="changed"):
+        engine.wait(ctx, "t1")
+    assert task_json(ctx.fdir, "t1")["status"] == "paused"
+    assert "waiting_started" not in [e["type"] for e in events(ctx.fdir, "t1")]
