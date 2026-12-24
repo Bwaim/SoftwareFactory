@@ -1,7 +1,11 @@
+import json
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 import pytest
 
@@ -147,6 +151,17 @@ def test_refresh_rebuilds_a_stale_stamp(tools, mac, monkeypatch):
     assert info(app)["CAPTNFactory"] == str(dockapp.factory_path())
 
 
+def test_shell_environment_change_changes_the_stamp(monkeypatch, tmp_path):
+    copies = [Path(shutil.copy(source, tmp_path)) for source in dockapp.SOURCES]
+    monkeypatch.setattr(dockapp, "SOURCES", copies)
+    before = dockapp.stamp("/opt/uv/bin/uv")
+
+    with open(tmp_path / "ShellEnvironment.swift", "a") as f:
+        f.write("\n")
+
+    assert dockapp.stamp("/opt/uv/bin/uv") != before
+
+
 def test_refresh_leaves_an_app_of_another_factory(tools, mac, monkeypatch, tmp_path):
     compiles, _ = tools
     monkeypatch.setenv("UV", "/opt/uv/bin/uv")
@@ -263,6 +278,10 @@ def test_server_does_not_inherit_the_environment_of_its_starter(factory_home, mo
     assert envs[0]["FACTORY_HOME"] == str(factory_home)
 
 
+def swift_source():
+    return "\n".join(source.read_text() for source in dockapp.SOURCES)
+
+
 def swiftc_found():
     try:
         return subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True).returncode == 0
@@ -272,9 +291,124 @@ def swiftc_found():
 
 @pytest.mark.skipif(not swiftc_found(), reason="needs swiftc")
 def test_swift_source_compiles():
-    r = subprocess.run(["xcrun", "swiftc", "-typecheck", str(dockapp.SOURCE)], capture_output=True, text=True)
+    r = subprocess.run(["xcrun", "swiftc", "-typecheck", *map(str, dockapp.SOURCES)], capture_output=True, text=True)
 
     assert r.returncode == 0, r.stderr
+
+
+SHELL_ENVIRONMENT_MAIN = """import Foundation
+
+let values = LoginEnvironment.load(timeout: Double(CommandLine.arguments[1])!)
+FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: values))
+"""
+
+NOISY_SHELL = """#!/bin/sh
+export ATTEMPT="$1 $2"
+export SPECIAL='a=b
+c=d'
+printf 'NOISE=before\\0'
+eval "$4"
+printf 'NOISE=after\\0'
+"""
+
+INTERACTIVE_HANGS_SHELL = """#!/bin/sh
+if [ "$2" = -i ]; then
+  trap '' TERM
+  echo $$ >> "$PIDS"
+  exec sleep 30
+fi
+export ATTEMPT="$1"
+eval "$3"
+"""
+
+INTERACTIVE_WITHOUT_PATH_SHELL = """#!/bin/sh
+if [ "$2" = -i ]; then
+  export ATTEMPT="$1 $2"
+  env() { /usr/bin/env -u PATH "$@"; }
+  eval "$4"
+else
+  export ATTEMPT="$1"
+  eval "$3"
+fi
+"""
+
+HANGING_SHELL = """#!/bin/sh
+trap '' TERM
+echo $$ >> "$PIDS"
+exec sleep 30
+"""
+
+
+@pytest.fixture(scope="module")
+def shell_environment_program(tmp_path_factory):
+    if not swiftc_found():
+        pytest.skip("needs swiftc")
+    folder = tmp_path_factory.mktemp("shell-environment")
+    main = folder / "main.swift"
+    main.write_text(SHELL_ENVIRONMENT_MAIN)
+    program = folder / "shell-environment"
+    source = Path(dockapp.__file__).parent / "ShellEnvironment.swift"
+    r = subprocess.run(["xcrun", "swiftc", str(source), str(main), "-o", str(program)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return program
+
+
+@pytest.fixture
+def load_environment(shell_environment_program, tmp_path):
+    pids = tmp_path / "pids"
+
+    def load(shell_text, timeout):
+        shell = tmp_path / "fake-shell"
+        shell.write_text(shell_text)
+        shell.chmod(0o755)
+        env = {"SHELL": str(shell), "PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "PIDS": str(pids), "ATTEMPT": "none"}
+        r = subprocess.run([str(shell_environment_program), str(timeout)], env=env, capture_output=True, text=True, timeout=25)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout), [int(pid) for pid in pids.read_text().split()] if pids.exists() else []
+
+    return load
+
+
+def is_dead(pid):
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_shell_environment_ignores_noise_around_the_markers(load_environment):
+    values, _ = load_environment(NOISY_SHELL, timeout=10)
+
+    assert values["ATTEMPT"] == "-l -i"
+    assert values["PATH"] == "/usr/bin:/bin"
+    assert values["SPECIAL"] == "a=b\nc=d"
+    assert "NOISE" not in values
+
+
+def test_shell_environment_kills_a_hanging_interactive_shell(load_environment):
+    values, pids = load_environment(INTERACTIVE_HANGS_SHELL, timeout=3)
+
+    assert values["ATTEMPT"] == "-l"
+    assert len(pids) == 1
+    assert is_dead(pids[0])
+
+
+def test_shell_environment_without_path_uses_the_login_shell(load_environment):
+    values, _ = load_environment(INTERACTIVE_WITHOUT_PATH_SHELL, timeout=10)
+
+    assert values["ATTEMPT"] == "-l"
+    assert values["PATH"] == "/usr/bin:/bin"
+
+
+def test_shell_environment_falls_back_to_the_current_environment(load_environment):
+    values, pids = load_environment(HANGING_SHELL, timeout=1)
+
+    assert values["ATTEMPT"] == "none"
+    assert values["PATH"] == "/usr/bin:/bin"
+    assert all(is_dead(pid) for pid in pids)
 
 
 APP_TEXTS = [
@@ -299,12 +433,6 @@ APP_TEXTS = [
     '"X-Factory-Token"',
     '"CAPTNUv"',
     '"CAPTNFactory"',
-    '[["-l", "-i"], ["-l"]]',
-    '"printf \'%s\\\\0\' \\(marker); env -0; printf \'%s\\\\0\' \\(marker)"',
-    'components(separatedBy: marker + "\\0")',
-    'timeout: loginShellSeconds, stopSignal: SIGKILL)',
-    'kill(process.processIdentifier, stopSignal)',
-    'split(separator: "\\0")',
     '"/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin"',
     "var environment = LoginEnvironment.values",
     "isElementFullscreenEnabled = true",
@@ -314,18 +442,18 @@ APP_TEXTS = [
 
 @pytest.mark.parametrize("text", APP_TEXTS)
 def test_swift_texts(text):
-    assert text in dockapp.SOURCE.read_text()
+    assert text in swift_source()
 
 
 def test_swift_callbacks_avoid_the_main_dispatch_queue():
-    source = dockapp.SOURCE.read_text()
+    source = swift_source()
 
     assert "DispatchQueue.main" not in source
     assert "RunLoop.main.perform(inModes: [.common, .modalPanel]" in source
 
 
 def test_swift_navigate_checks_factory_page():
-    src = dockapp.SOURCE.read_text()
+    src = swift_source()
     assert 'hasPrefix("navigate:")' in src
     block = src.split('hasPrefix("navigate:")')[1].split("\n    }\n")[0]
     assert "ServerAddress.isFactoryPage(" in block and "loadDashboard(" in block and "reload(base:" in block
@@ -336,7 +464,7 @@ def test_swift_navigate_checks_factory_page():
 
 
 def test_swift_saves_files_and_opens_files_for_the_page():
-    src = dockapp.SOURCE.read_text()
+    src = swift_source()
     assert "WKScriptMessageHandlerWithReply" in src
     assert "addScriptMessageHandler(relay, contentWorld: .page, name: messageHandlerName)" in src
     assert 'request["type"] as? String == "save-file"' in src and "message.frameInfo.securityOrigin.host == localHost" in src

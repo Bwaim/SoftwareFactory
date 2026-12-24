@@ -12,7 +12,7 @@ NAME = "CAPTN Dashboard"
 APP_NAME = NAME + ".app"
 BUNDLE_ID = "com.captn.factory.dashboard"
 EXECUTABLE = "captn-dashboard"
-SOURCE = Path(__file__).resolve().parent / "main.swift"
+SOURCES = [Path(__file__).resolve().parent / name for name in ("main.swift", "ShellEnvironment.swift")]
 
 
 def app_path():
@@ -30,7 +30,7 @@ def factory_path():
 
 def stamp(uv):
     digest = hashlib.sha256()
-    for source in (SOURCE, appbuild.ICON):
+    for source in (*SOURCES, appbuild.ICON):
         digest.update(source.read_bytes())
     for text in (BUNDLE_ID, uv, str(factory_path())):
         digest.update(text.encode())
@@ -84,7 +84,7 @@ def install():
         with fsio.locked(workspaces.home() / "dockapp"):
             if not current(uv):
                 try:
-                    appbuild.build(app, SOURCE, EXECUTABLE, info_plist(uv))
+                    appbuild.build(app, SOURCES, EXECUTABLE, info_plist(uv))
                 except (OSError, subprocess.SubprocessError) as e:
                     print(build_output(e), file=sys.stderr)
                     raise FactoryError("The dashboard app did not build. See the error above.") from e
