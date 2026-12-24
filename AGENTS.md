@@ -21,6 +21,7 @@ Run all test commands from `software-factory/`.
 - If the branch changes only Markdown files outside `software-factory/`, skip all tests. Compare with `origin/main` and include uncommitted changes.
 - Run the full suite in the background. It takes about 3 minutes on a 12-core Mac.
 - Run only one full suite at a time on the machine, because it uses all the cores.
+- If a test already fails on `origin/main`, find the commit that broke it before you change the test or the code. To find it, run the test on older commits.
 
 ## Reviews
 
