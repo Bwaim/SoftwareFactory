@@ -1808,18 +1808,18 @@ function backlogView() {
   if (ws) root.append(el("h2", { class: "page-title" }, `Backlog of ${ws.name}`));
   root.append(el("div", { class: "toolbar" }, button("Add", openAdd, { cls: "primary" }), el("span", { class: "muted" }, "Drag a card to change its priority.")));
   const list = el("div");
-  state.backlog.forEach((e, i) => list.append(backlogCard(e, i)));
+  state.backlog.forEach((e) => list.append(backlogCard(e)));
   if (!state.backlog.length) list.append(el("p", { class: "muted" }, "The backlog is empty."));
   root.append(list);
   return root;
 }
-function backlogCard(entry, index) {
+function backlogCard(entry) {
   const card = el("div", { class: "card backlog", draggable: "true" });
-  card.append(el("div", { class: "title" }, `${index + 1}. ${entry.title}`));
+  card.append(el("div", { class: "title" }, `${entry.id} · ${entry.title}`));
   if (entry.summary) card.append(el("div", {}, entry.summary));
   card.append(el("div", { class: "muted" }, entry.pipeline ? `Pipeline: ${entry.pipeline}` : "No pipeline"));
   card.append(el("div", { class: "buttons" },
-    button("Start", () => openLaunch({ description: entry.title, from_backlog: entry.id, pipeline: entry.pipeline }), { disabled: adapterDown(), hint: ADAPTER_BUTTONS }),
+    button("Start", () => openLaunch({ description: entry.title, from_backlog: entry.id, pipeline: entry.pipeline, inputs: { backlog_id: entry.id } }), { disabled: adapterDown(), hint: ADAPTER_BUTTONS }),
     button("Delete", () => openDelete(entry), { cls: "danger" })));
   card.addEventListener("dragstart", (ev) => { state.dragging = true; state.dragId = entry.id; card.classList.add("dragging"); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", entry.id); });
   const isLowerHalf = (ev) => { const rect = card.getBoundingClientRect(); return ev.clientY - rect.top > rect.height / 2; };

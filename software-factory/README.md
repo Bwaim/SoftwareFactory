@@ -256,7 +256,7 @@ Task life:
 - `factory pause [<id>] [--all] [--wait]`: pause a task or all tasks.
 - `factory resume <id>`: resume a task.
 - `factory delete <id> [--dry-run] [--confirm-unpushed]`: delete a task.
-- `factory cancel <id> [--dry-run]`: drop an unfinished task. It closes the Claude session and its terminal, removes the worktree, deletes the local branch and moves the task folder to the archive. It always deletes the local branch, even when the work is not merged or not pushed. It never deletes a remote branch and never closes a merge request. It refuses a finished task: use Clean or `factory delete <id>`. `--dry-run` changes nothing. It lists the uncommitted changes, the commits that are not on `origin` and the open remote branch. Without `--dry-run`, it asks for no second approval. After the cancel, it prints the restore lines: `git branch <branch> <commit>` for the branch, and `git stash apply <commit>` for the uncommitted changes. When the worktree was in detached HEAD, it also prints the commit where it was. The commit of the uncommitted changes is not on any branch, so `git gc` can remove it after about 2 weeks.
+- `factory cancel <id> [--dry-run]`: drop an unfinished task. It closes the Claude session and its terminal, removes the worktree, deletes the local branch and moves the task folder to the archive. It deletes the local branch, even when the work is not merged or not pushed. It keeps the branch only when another worktree uses it. It never deletes a remote branch and never closes a merge request. It refuses a finished task: use Clean or `factory delete <id>`. `--dry-run` changes nothing. It lists the uncommitted changes, the commits that are not on `origin` and the open remote branch. Without `--dry-run`, it asks for no second approval. After the cancel, it prints the restore lines: `git branch <branch> <commit>` for the branch, and `git stash apply <commit>` for the uncommitted changes. When the worktree was in detached HEAD, it also prints the commit where it was. The commit of the uncommitted changes is not on any branch, so `git gc` can remove it after about 2 weeks.
 - `factory clean`: list finished tasks that can be deleted.
 - `factory exclusive status [--json]`: list each exclusive resource with its holder and its queue.
 - `factory exclusive release <name> [--force]`: free a resource. Without `--force`, only the holder can do it. With `--force`, anyone can, and the holder loses it.
@@ -621,13 +621,16 @@ Clean, delete and cancel use the same check. The reason of a task is one of thes
 
 Without an `origin` remote, the checks compare with the local `<base_ref>` branch. Reason 2 is then `merged into <base_ref>`. Reason 5 never happens.
 
+If another worktree uses the branch, the reason is `branch used by task <id>`, or `branch used by folder <path>`. Clean, delete and cancel then keep the local branch. Clean selects the task by default only when nothing would be lost. The delete of the last task that uses the branch follows the reasons above.
+
 For reasons 2 to 4, the commits are not listed as lost, and the delete removes the local branch. Uncommitted changes still need approval. So do commits on a detached HEAD.
 
 #### Backlog view
 
 - **Add**: ask for a title, a summary and an optional pipeline.
+- Each card shows the id of the entry, for example `b3`, before its title.
 - **Drag** a card to change its priority.
-- **Start**: open the Launch form with the description, the pipeline and the entry filled in. The entry leaves the backlog when the task starts.
+- **Start**: open the Launch form with the description, the pipeline and the entry filled in. If the pipeline has an input named `backlog_id`, the form fills in the id of the entry. The entry leaves the backlog when the task starts.
 - **Delete**: remove the entry after a confirmation.
 
 #### Banner
