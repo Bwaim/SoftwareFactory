@@ -17,6 +17,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 Run all test commands from `software-factory/`.
 
 - During work, run only the related test files: `uv run --with pytest --with pyyaml pytest tests/<file>.py`
+- After a change to `software-factory/lib/factory/adapters/herdr.py` or `software-factory/tests/fake_herdr.py`, run the smoke script against a real Herdr: `uv run --with pyyaml python tests/smoke_herdr.py`
 - Run the full suite once, at the end: `uv run --with pytest --with pyyaml --with pytest-xdist pytest -n auto`
 - If the branch changes only Markdown files outside `software-factory/`, skip all tests. Compare with `origin/main` and include uncommitted changes.
 - Run the full suite in the background. It takes about 3 minutes on a 12-core Mac.
