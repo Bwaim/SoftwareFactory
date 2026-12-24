@@ -25,3 +25,5 @@ Run all test commands from `software-factory/`.
 ## Reviews
 
 Before a review, run `git fetch origin main`. Use `origin/main` as the base, never the local `main`: `git diff origin/main...HEAD`.
+
+If the diff changes 50 lines or fewer, all in Markdown files outside `software-factory/`, review both axes (Standards and Spec) inline, without sub-agents.
