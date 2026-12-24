@@ -1,4 +1,4 @@
-from . import board, events, routes, state
+from . import board, events, parallel, routes, state
 
 EVENT_LIMIT = 200
 
@@ -8,17 +8,22 @@ def step_rows(task):
     pos = task["position"]
     finished = task["status"] == "finished"
     skipped = routes.skipped(task)
+    current = parallel.span(task, pos)
+    closed = parallel.closed(task)
     rows = []
     for i, entry in enumerate(task["steps"]):
         if i in skipped:
             where = "skipped"
-        elif i < pos or finished:
+        elif i < pos or finished or i in closed:
             where = "done"
-        elif i == pos:
+        elif i in current:
             where = "current"
         else:
             where = "todo"
-        rows.append({"index": i, "id": entry["id"], "path": entry["path"], "state": where})
+        row = {"index": i, "id": entry["id"], "path": entry["path"], "state": where}
+        if parallel.is_member(task, i):
+            row.update(name=parallel.handle(entry), parallel=entry["parallel"], parallel_label=parallel.label(task, i))
+        rows.append(row)
     return rows
 
 

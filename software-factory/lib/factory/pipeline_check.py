@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 
-from . import keys, loops, routes
+from . import keys, loops, parallel_check, routes
 from .errors import FactoryError
-from .registry import CREATE_WORKTREE, is_choice, is_valid_id, normalize_entry, paths_of, places
+from .registry import CREATE_WORKTREE, is_choice, is_parallel, is_valid_id, normalize_entry, parallel_steps, paths_of, places
 
 
 @dataclass
@@ -53,7 +53,7 @@ def check(reg, data, columns, save_level=None, hidden=()):
     warned_types = set()
     loop_keys = loops.keys_in_ranges(reg, found)
 
-    def check_entry(i, entry, in_path, rows):
+    def check_entry(i, entry, in_path, rows, siblings=None):
         sid = entry.get("id")
         if sid == CREATE_WORKTREE and folder:
             error("`create-worktree` cannot be in a pipeline with `worktree: false`.")
@@ -66,7 +66,8 @@ def check(reg, data, columns, save_level=None, hidden=()):
         if sid in hidden and sid not in warned_hidden:
             warned_hidden.add(sid)
             warning(f"A hidden step is used: `{sid}`.")
-        if entry.get("column") and entry["column"] not in columns:
+        own_column = siblings is None
+        if own_column and entry.get("column") and entry["column"] not in columns:
             error(f"Step `{sid}` uses the column `{entry['column']}`, which is not in the board columns.")
         if (save_level or data.get("_level")) == "generic" and step.level == "local":
             warning(f"This generic pipeline uses the local step `{sid}`.")
@@ -83,13 +84,17 @@ def check(reg, data, columns, save_level=None, hidden=()):
             if folder and leaf.category == "git" and leaf.id not in warned_git:
                 warned_git.add(leaf.id)
                 warning(f"The step `{leaf.id}` is a git step, and the pipeline has `worktree: false`.")
-            if leaf.column and leaf.column not in columns:
+            if own_column and leaf.column and leaf.column not in columns:
                 error(f"Step `{leaf.id}` uses the column `{leaf.column}`, which is not in the board columns.")
             if (entry.get("model") or entry.get("effort")) and leaf.run_in == "session":
                 warning(f"Step `{leaf.id}` runs in the session. Its `model` and `effort` have no effect.")
             own_outputs = set(keys.outputs_of(leaf))
             for key in keys.leaf_uses(leaf):
-                if key not in rows and key not in own_outputs and key not in loop_keys[i]:
+                if key in rows or key in own_outputs or key in loop_keys[i]:
+                    continue
+                if key in (siblings or {}):
+                    warning(f"Step `{leaf.id}` uses `{key}`, which only `{siblings[key]}` sets. The two steps run at the same time.")
+                else:
                     warning(f"Step `{leaf.id}` uses `{key}`, which no input, earlier step or factory key sets.")
             for name, out in keys.outputs_of(leaf).items():
                 seen = first_type.setdefault(name, (out["type"], f"step {leaf.id}"))
@@ -101,12 +106,26 @@ def check(reg, data, columns, save_level=None, hidden=()):
             if key not in rows and key not in loop_keys[i]:
                 warning(f"Step `{sid}`: no input, earlier step or factory key sets `{key}`, the key of `redirect`.")
 
+    def check_parallel(entry, in_path, rows):
+        steps = parallel_steps(entry)
+        for n, step in enumerate(steps):
+            siblings = {key: other["id"] for other in steps[:n] + steps[n + 1:]
+                        for leaf in keys.entry_leaves(reg, other) for key in keys.outputs_of(leaf)}
+            check_entry(index + n, step, in_path, dict(rows), siblings)
+        keys.add_entry(reg, rows, entry)
+        return len(steps)
+
+    def check_place(entry, in_path, rows):
+        if is_parallel(entry):
+            return check_parallel(entry, in_path, rows)
+        check_entry(index, entry, in_path, rows)
+        return 1
+
     leading = routes.leading_choices(entries)
     index = 0
     for n, entry in enumerate(entries):
         if not is_choice(entry):
-            check_entry(index, entry, False, rows)
-            index += 1
+            index += check_place(entry, False, rows)
             continue
         key = entry.get("choice")
         if keys.is_key(key) and key not in rows and n not in leading:
@@ -114,9 +133,8 @@ def check(reg, data, columns, save_level=None, hidden=()):
         for inner in paths_of(entry).values():
             path_rows = dict(rows)
             for step in inner:
-                check_entry(index, step, True, path_rows)
-                index += 1
+                index += check_place(step, True, path_rows)
         keys.add_entry(reg, rows, entry)
-    for level, message in loops.check(reg, data) + routes.check(reg, data):
+    for level, message in parallel_check.check(reg, data, columns) + loops.check(reg, data) + routes.check(reg, data):
         problems.append(Problem(level, message))
     return problems

@@ -64,7 +64,7 @@ def test_editor_model_keeps_loop_on_load_and_save(work):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_editor_back_to_lists_nearest_ids_and_missing_target(work):
     source = EDITOR.read_text()
-    functions = "\n".join(extract(source, n) for n in ("nearestIndex", "loopMarkText", "backToChoices"))
+    functions = "\n".join(extract(source, n) for n in ("loopTargets", "nearestIndex", "loopMarkText", "backToChoices"))
     model = {"steps": [{"id": "a"}, {"id": "b"}, {"id": "a"}, {"id": "c"}]}
     script = (f"const state = {{ model: {json.dumps(model)} }};\n" + functions +
               "\nconsole.log(JSON.stringify([backToChoices(3, 'a'), backToChoices(3, 'gone'), backToChoices(3, null),"

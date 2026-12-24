@@ -230,8 +230,8 @@ Setup:
 Step execution, inside a task session:
 
 - `factory next`: show the current step.
-- `factory done`: finish the current step.
-- `factory skip`: skip the current step, when it is not required.
+- `factory done [<step>]`: finish the current step. In a parallel entry, name the step to finish.
+- `factory skip [<step>]`: skip the current step, when it is not required. In a parallel entry, name the step to skip.
 - `factory run-command`: run the command of the current `command` step. It prints the output and the exit code, then names each output that is not optional and still not set. The session never sets these outputs itself.
 - `factory goto <step> --reason <text>`: go to another step, before or after the current step. See [Manual jumps](#manual-jumps).
 - `factory config get <step> <key>`: read a step config value.
@@ -341,6 +341,7 @@ Send a pipeline or a step to someone as one file.
 - Loop: "Edit" on a pipeline step shows the loop fields. Pick `back_to` from this step and the earlier steps, `while` from the keys available after the step, and `max`. A step with a loop shows a mark, for example "↺ write-spec ×2".
 - Redirect: "Edit" on a pipeline step also shows `name` and the redirect rules. A step with a redirect shows a mark, for example "⇢ write-spec, open-pr".
 - Choice: the editor shows a choice and its paths as read-only, and keeps it on save. Edit a choice in the pipeline file.
+- Parallel steps: the editor shows a parallel entry as read-only, and keeps it on save. Edit parallel steps in the pipeline file.
 - Step form: "New step" above the available steps opens it. The start screen of the editor has a "New step" button too. In the step detail, "Edit" changes a local or generic step, "Copy to local" copies a generic or built-in step to a local step with the same id, and "Duplicate" copies any step under a new id.
   - The form shows the fields of the manifest, a table for config keys, a table for outputs, and the prompt or the command. A `group` step shows a list of child steps. Drag them to change the order.
   - Next to the body, click a key to insert `{{<key>}}` in a prompt or `$FACTORY_KEY_<KEY>` in a command.
@@ -554,7 +555,7 @@ Below 900 px, an open column fills the page.
 The details refresh every 3 seconds while their column is open. They show:
 
 - The name, the ticket, the description, the status and the same buttons as the card.
-- **Pipeline**: every step of the pipeline. Done steps have a check, the current step says "now" and the loop count. Skipped steps are gray. They are the steps of the other paths, the steps that a jump passed over and the steps that `factory skip` skipped.
+- **Pipeline**: every step of the pipeline. Done steps have a check, the current step says "now" and the loop count. Skipped steps are gray. They are the steps of the other paths, the steps that a jump passed over and the steps that `factory skip` skipped. Parallel steps are grouped under their entry, and each one shows running, done or skipped.
 - **Details**: pipeline, ticket, MR, branch, base, worktree, created and updated times, the values of the task state and the artifacts.
 - **Timeline**: the events of the task, newest first, from `events.jsonl`. It shows the last 200 events. "Step done" shows how long the step took. A step that starts and ends in the same second shows only its "Step done" line. A finished step ends a block: the factory logs "Unblocked" before it.
 
@@ -686,7 +687,7 @@ A slash step is an `ai` step whose body starts with a slash command, for example
 
 - `id`, `description`
 - `inputs`: values asked at launch, each with a `type` and a `description`. A relative `file` path is resolved from the main repository.
-- `steps`: a list of entries with `id`, `with`, `model`, `effort`, `column`, `name`, `loop` and `redirect`. An entry can also be a choice. See [Choices](#choices).
+- `steps`: a list of entries with `id`, `with`, `model`, `effort`, `column`, `name`, `loop` and `redirect`. An entry can also be a choice or a parallel entry. See [Choices](#choices) and [Parallel steps](#parallel-steps).
 - `name`: another name for this entry, unique in the pipeline. It cannot be the id of a step. Redirects and `factory goto` accept it.
 - `redirect`: jump to another step when a task key has a value. See [Redirects](#redirects).
 - `loop`: repeat a range of steps while a task key is set.
@@ -741,12 +742,45 @@ steps:
 - `choice`: the task key. The factory compares its value with the path names, as text.
 - `paths`: a map of path names to lists of entries. The other paths do not run. All paths join at the next entry. An empty path goes directly to the next entry.
 - `default`: optional. It names the path for all other values, and for a key that is not set.
-- A path can contain steps, group steps, `loop` and `redirect`. It cannot contain another choice.
+- A path can contain steps, group steps, parallel entries, `loop` and `redirect`. It cannot contain another choice.
 - Put a path name such as `yes`, `no`, `true` or `1` in quotes. Without quotes, YAML does not read it as text.
 - If the value has no path and there is no `default`, `factory done` and `factory skip` refuse to leave the step before the choice. They show the allowed values.
 - If an external wait ends without a valid value, the task stays on the step and is blocked. The message shows the allowed values.
 - If the choice is the first entry, its key must be an input of the pipeline. The launch fails if the value has no path.
 - The factory reads the key again each time the task reaches the choice.
+
+### Parallel steps
+
+A parallel entry runs two or more steps at the same time, for example two reviews.
+
+```yaml
+steps:
+  - implement
+  - parallel:
+      - standards-review
+      - id: spec-review
+        model: opus
+    name: reviews
+  - fix-findings
+  - open-pr
+```
+
+- The steps run in the same task, session and worktree. The agent starts one subagent for each step.
+- `parallel`: a list of at least 2 steps. A step can have `id`, `name`, `with`, `model` and `effort`.
+- `name`: optional. The dashboard shows it, and redirects, loops and `factory goto` accept it.
+- `column`: optional. Only the parallel entry can set the column. A column on a step inside has no effect.
+- Only `ai` steps with `run_in: subagent` can run in parallel, without `wait_external` or `exclusive`.
+- A parallel entry can be in the main list or in a path of a choice. It cannot contain a choice or another parallel entry.
+- `factory next` prints one subagent prompt for each open step.
+- When a subagent ends, the session runs `factory done <step>`. The factory tests the outputs and the done check of that step only.
+- The task goes to the next entry when every step is done or skipped.
+- If a step fails, the other steps continue. The session runs `factory next` again to get the prompts of the open steps.
+- `factory block` blocks the whole task. The session can still close the other steps.
+- A jump to the entry, or to a step inside it, starts all its steps again.
+- The entry and its steps cannot have `loop` or `redirect`. Put them on the next step.
+- Two parallel steps cannot set the same key. A step cannot use a key that another step of the entry sets in the same round.
+- To use the same step two times, give each use its own `name`. Then run `factory done <name>`.
+- The factory does not protect files that two steps edit. Use parallel steps only for work that does not edit the same files, such as reviews.
 
 ### Redirects
 
@@ -771,7 +805,7 @@ steps:
 
 - When `factory done` succeeds on the last step of the entry, the factory reads the rules in order. The first rule that matches wins. If no rule matches, the task goes to the next step.
 - `when`: a task key. `is`: the value that starts the jump, as text.
-- `to`: a step id or a `name`. The target is in the main list or in the same path. If an id matches several steps, `factory pipeline check` asks for a `name`.
+- `to`: a step id, a `name` or the name of a parallel entry. The target is in the main list or in the same path. If an id matches several steps, `factory pipeline check` asks for a `name`.
 - `max`: the most jumps for this rule, from 1 to 20. A jump back needs it. At the limit, the task moves to the next step and is blocked, as with a loop.
 - The count of a rule goes back to 0 when the task jumps to a step before its range, as with a loop.
 - The factory makes the jump without the approval of the user. A skipped step never redirects.

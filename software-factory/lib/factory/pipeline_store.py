@@ -1,6 +1,6 @@
 from . import fsio, library, pipeline_check
 from .errors import ExistsError, FactoryError
-from .registry import NEEDS_GIT, Registry, is_choice, is_valid_id, normalize_entry
+from .registry import NEEDS_GIT, Registry, is_choice, is_parallel, is_valid_id, normalize_entry
 
 
 def step_summary(step, hidden_ids=()):
@@ -66,7 +66,7 @@ def prune(value):
 def compact(data):
     steps = []
     for entry in data.get("steps") or []:
-        if isinstance(entry, dict) and is_choice(entry):
+        if isinstance(entry, dict) and (is_choice(entry) or is_parallel(entry)):
             steps.append(entry)
             continue
         e = prune(normalize_entry(entry))

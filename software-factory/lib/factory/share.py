@@ -9,7 +9,7 @@ import yaml
 
 from . import catalog, hidden, install_files, pipeline_check, requires, step_delete
 from .errors import FactoryError
-from .registry import Registry, all_pipeline_files, is_choice, is_valid_id, level_roots, normalize_entry, parse_step_text, step_entries
+from .registry import Registry, all_pipeline_files, is_choice, is_parallel, is_valid_id, level_roots, normalize_entry, parse_step_text, step_entries
 from .step_format import validate
 
 FORMAT = "software-factory-bundle"
@@ -172,17 +172,26 @@ def check_entries(path, field, entries):
         raise FactoryError(f"{path}: `{field}` must be a list of step ids or of mappings with an `id`.")
 
 
+def check_steps(path, field, entries):
+    if not isinstance(entries, list):
+        return check_entries(path, field, entries)
+    groups = [e for e in entries if isinstance(e, dict) and is_parallel(e)]
+    check_entries(path, field, [e for e in entries if e not in groups])
+    for group in groups:
+        check_entries(path, "parallel", group["parallel"])
+
+
 def check_pipeline_entries(path, entries):
     if not isinstance(entries, list):
         return check_entries(path, "steps", entries)
     choices = [e for e in entries if isinstance(e, dict) and is_choice(e)]
-    check_entries(path, "steps", [e for e in entries if e not in choices])
+    check_steps(path, "steps", [e for e in entries if e not in choices])
     for choice in choices:
         paths = choice.get("paths")
         if not isinstance(paths, dict):
             raise FactoryError(f"{path}: `paths` must be a map of path names to lists of steps.")
         for name, inner in paths.items():
-            check_entries(path, f"paths.{name}", inner)
+            check_steps(path, f"paths.{name}", inner)
 
 
 def check_step(path, sid, text):

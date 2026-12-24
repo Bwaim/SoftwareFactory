@@ -131,10 +131,11 @@ def add_outputs(rows, leaf):
 
 
 def add_entry(reg, rows, entry):
-    from .registry import is_choice, paths_of
+    from .registry import entry_steps, is_choice, paths_of
     if not is_choice(entry):
-        for leaf in entry_leaves(reg, entry):
-            add_outputs(rows, leaf)
+        for step in entry_steps(entry):
+            for leaf in entry_leaves(reg, step):
+                add_outputs(rows, leaf)
         return
     path_rows = []
     for inner in paths_of(entry).values():

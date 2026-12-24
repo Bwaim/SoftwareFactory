@@ -42,8 +42,10 @@ def register(sub, common):
     p.add_argument("--all", action="store_true")
     p.add_argument("--wait", action="store_true")
     p = sub.add_parser("resume", parents=[common]); p.add_argument("id")
-    for name in ("next", "done", "skip", "run-command"):
+    for name in ("next", "run-command"):
         sub.add_parser(name, parents=[common])
+    for name in ("done", "skip"):
+        p = sub.add_parser(name, parents=[common]); p.add_argument("step", nargs="?", default=None)
     p = sub.add_parser("goto", parents=[common]); p.add_argument("step_path"); p.add_argument("--reason", required=True)
     p = sub.add_parser("artifact")
     a = p.add_subparsers(dest="action", required=True)
@@ -156,7 +158,7 @@ def next_cmd(args):
 def done_cmd(args):
     from . import engine
     ctx, tid = task_of(args)
-    print(engine.done(ctx, tid))
+    print(engine.done(ctx, tid, args.step))
 
 
 @cli.command("goto")
@@ -170,7 +172,7 @@ def goto_cmd(args):
 def skip_cmd(args):
     from . import engine
     ctx, tid = task_of(args)
-    print(engine.skip(ctx, tid))
+    print(engine.skip(ctx, tid, args.step))
 
 
 @cli.command("run-command")

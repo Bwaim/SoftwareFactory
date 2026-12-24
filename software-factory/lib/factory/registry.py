@@ -33,6 +33,20 @@ def is_choice(entry):
     return "choice" in entry or "paths" in entry
 
 
+def is_parallel(entry):
+    return "parallel" in entry and not is_choice(entry)
+
+
+def parallel_steps(entry):
+    inner = entry.get("parallel")
+    steps = [normalize_entry(e) for e in inner if isinstance(e, (str, dict))] if isinstance(inner, list) else []
+    return [e for e in steps if not is_choice(e) and not is_parallel(e)]
+
+
+def entry_steps(entry):
+    return parallel_steps(entry) if is_parallel(entry) else [entry]
+
+
 def paths_of(entry):
     paths = entry.get("paths")
     found = {}
@@ -51,21 +65,51 @@ class Place:
     entry: dict
     choice: int | None = None
     path: str | None = None
+    parallel: int | None = None
+    group: dict | None = None
+    leads: bool = True
 
     @property
     def where(self):
         return self.choice, self.path
 
+    @property
+    def group_name(self):
+        return self.group.get("name") if self.group else None
+
+    @property
+    def column(self):
+        if self.group is None:
+            return self.entry.get("column")
+        return self.group.get("column") if self.leads else None
+
 
 def places(entries):
-    found, choices = [], 0
+    found, choices, groups = [], 0, 0
+
+    def add(entry, choice=None, path=None):
+        nonlocal groups
+        if not is_parallel(entry):
+            found.append(Place(entry, choice, path))
+            return
+        found.extend(Place(e, choice, path, groups, entry, i == 0) for i, e in enumerate(parallel_steps(entry)))
+        groups += 1
+
     for entry in entries:
         if not is_choice(entry):
-            found.append(Place(entry))
+            add(entry)
             continue
-        found += [Place(e, choices, name) for name, inner in paths_of(entry).items() for e in inner]
+        for name, inner in paths_of(entry).items():
+            for e in inner:
+                add(e, choices, name)
         choices += 1
     return found
+
+
+def first_of(found, i):
+    while not found[i].leads:
+        i -= 1
+    return i
 
 
 def step_where(step):
@@ -79,14 +123,19 @@ def is_last(found, i):
 def find_entries(found, target):
     if not isinstance(target, str):
         return []
-    return [i for i, place in enumerate(found) if target in (place.entry.get("id"), place.entry.get("name"))]
+    return list(dict.fromkeys(first_of(found, i) for i, place in enumerate(found)
+                              if target in (place.entry.get("id"), place.entry.get("name"), place.group_name)))
 
 
-def step_entries(data):
+def step_places(data):
     steps = data.get("steps") if isinstance(data, dict) else None
     if not isinstance(steps, list):
         return []
-    return [place.entry for place in places([normalize_entry(e) for e in steps if isinstance(e, (str, dict))])]
+    return places([normalize_entry(e) for e in steps if isinstance(e, (str, dict))])
+
+
+def step_entries(data):
+    return [place.entry for place in step_places(data)]
 
 
 def spans(reg, found):
@@ -290,12 +339,14 @@ class Registry:
                     "id": path[-1],
                     "path": path,
                     "with": dict(entry.get("with") or {}),
-                    "column": entry.get("column") if i == 0 else None,
+                    "column": place.column if i == 0 else None,
                     "model": entry.get("model"),
                     "effort": entry.get("effort"),
                 }
                 if place.choice is not None:
                     step.update(choice=place.choice, choice_path=place.path)
+                if place.parallel is not None:
+                    step.update(parallel=place.parallel, parallel_name=place.group_name)
                 if i == 0 and entry.get("name"):
                     step["name"] = entry["name"]
                 snapshot.append(step)

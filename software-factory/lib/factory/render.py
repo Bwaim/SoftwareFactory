@@ -12,6 +12,13 @@ SESSION_END = "When the step is done, run `factory done`."
 WAIT_END = "When the actions of this step are done, run `factory wait`. The factory tells you when the external event happens."
 SUBAGENT_END = "End with a short report. If you need an answer from the user, say so in the report and stop."
 SUBAGENT_AFTER = "When the subagent ends, read its report. If it needs the user, ask the user, then run `factory next` again. Otherwise run `factory done`."
+PARALLEL_START = "Parallel entry `{label}`. Open steps: {count}. Start one subagent for each step below. Send all the Agent calls in one message."
+PARALLEL_AFTER = [
+    "Only you run `factory done <step>`. A subagent never runs it. The task goes on when every step is done or skipped.",
+    "If a step fails, the other steps continue. To get the prompts of the open steps again, run `factory next`. Do not start a step again while its subagent still runs.",
+    '- If you cannot continue without the user, run `factory block "<question>"`, ask the user, then run `factory unblock` when the user answers. You can still close the other steps.',
+    "- Only after the user approves: skip one step with `factory skip <step>`, or move to another step with `factory goto <step id, name or position> --reason \"<why>\"`.",
+]
 COMMAND_RUN = "Run `factory run-command`. It runs the step command and prints its output and its exit code."
 COMMAND_OUTPUTS = "The command sets these outputs. Never set them yourself and never write their files. If one is missing, run `factory block` and tell the user that the step command did not set it."
 COMMAND_RETRY = "If the exit code is not 0, fix the cause or ask the user, then run `factory run-command` again."
@@ -100,11 +107,21 @@ def prompt_with_footer(prompt, step_line, step, outputs, last, help_lines, extra
     return "\n".join([prompt.rstrip("\n"), ""] + footer(step_line, step, outputs, last, help_lines, extra))
 
 
-def subagent_text(prompt, step_line, step, outputs, model, effort, extra=()):
+def subagent_call(prompt, step_line, step, outputs, model, effort, extra=()):
     inner = prompt_with_footer(prompt, step_line, step, outputs, SUBAGENT_END, False, extra)
     return "\n".join([step_line, "Run this step in a subagent. Call the Agent tool with:",
                       f"- model: {model or 'inherit'}", f"- effort: {effort or 'inherit'}",
-                      "- prompt:", "<<<", inner, ">>>", WAIT_END if step.wait_external else SUBAGENT_AFTER])
+                      "- prompt:", "<<<", inner, ">>>"])
+
+
+def subagent_text(prompt, step_line, step, outputs, model, effort, extra=()):
+    return "\n".join([subagent_call(prompt, step_line, step, outputs, model, effort, extra),
+                      WAIT_END if step.wait_external else SUBAGENT_AFTER])
+
+
+def parallel_text(label, calls):
+    blocks = [f"{call}\nWhen this subagent ends, read its report. If the step is done, run `factory done {name}`." for name, call in calls]
+    return "\n\n".join([PARALLEL_START.format(label=label, count=len(calls)), *blocks, SEPARATOR + "\n" + "\n".join(PARALLEL_AFTER)])
 
 
 def command_text(step_line, step, outputs, extra=()):

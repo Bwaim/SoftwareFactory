@@ -213,6 +213,7 @@ A step file is YAML frontmatter between two `---` lines, then the body.
   - `name`: another name for this entry, unique in the pipeline. It cannot be the id of a step. `redirect` and `factory goto` accept it.
   - `redirect`: jump to another step when a key has a value. See Redirects.
   - An entry can also be a choice between paths. See Choices.
+  - An entry can also be a list of steps that run at the same time. See Parallel steps.
 - `claude`: `model` and `effort` of the task session.
 - `start_column`: the board column of a new task.
 - `create-worktree`: the factory adds the built-in step `create-worktree` as the first step. List it only to set its `with` values, and then only as the first step.
@@ -282,6 +283,33 @@ steps:
 - If the choice is the first entry, its key must be an input of the pipeline. The launch fails if the value has no path.
 - The factory reads the key again each time the task reaches the choice. So a loop or a redirect to a step before the choice can change the path.
 - After the choice, a key that only one path outputs is `(not set)` when the task took another path.
+
+### Parallel steps
+
+A parallel entry runs two or more steps at the same time, each in its own subagent of the task session.
+
+```yaml
+steps:
+  - implement
+  - parallel:
+      - standards-review
+      - id: spec-review
+        model: opus
+    name: reviews
+  - fix-findings
+  - open-pr
+```
+
+- `parallel`: a list of at least 2 steps. A step can have `id`, `name`, `with`, `model` and `effort`. The entry can also have `name` and `column`.
+- Use it only for work that does not edit the same files, such as reviews. The factory does not protect the files.
+- Only `ai` steps with `run_in: subagent` are allowed. `factory pipeline check` refuses session steps, slash steps, `command` steps, `group` steps, and steps with `wait_external` or `exclusive`.
+- Put it in the main list or in a path of a choice. It cannot contain a choice or another parallel entry.
+- Give each step its own output keys, for example `standards_findings` and `spec_findings`. Two steps that set the same key are an error. The next step can use all the keys.
+- A step must not use a key that another step of the same entry sets. The check shows a warning.
+- The entry and its steps cannot have `loop` or `redirect`. Put them on the next step. `back_to`, `to` and `factory goto` accept the name of the entry or a step inside it. The whole entry then starts again.
+- Set `column` on the entry. A column on a step inside has no effect.
+- To use the same step two times, give each use its own `name`.
+- The session closes each step with `factory done <step>` or `factory skip <step>`. The task goes to the next entry when every step is done or skipped.
 
 ### Redirects
 

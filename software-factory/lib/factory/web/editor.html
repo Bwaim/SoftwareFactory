@@ -252,6 +252,7 @@ function redirectData(r) {
 function entryOf(raw) {
   const e = typeof raw === "string" ? { id: raw } : raw || {};
   if ("choice" in e || "paths" in e) return { id: "", choice: e };
+  if ("parallel" in e) return { id: "", parallel: e };
   return { id: e.id || "", name: e.name || "", redirect: redirectOf(e.redirect), model: e.model || "", effort: e.effort || "", column: e.column || "",
     with: Object.entries(e.with || {}).map(([key, value]) => ({ key, value: typeof value === "string" ? value : JSON.stringify(value) })),
     loop: loopOf(e.loop), open: false };
@@ -276,6 +277,7 @@ function dataOf(m) {
   for (const r of m.inputs) if (r.key) data.inputs[r.key] = { type: r.type, description: r.description };
   for (const s of m.steps) {
     if (s.choice) { data.steps.push(s.choice); continue; }
+    if (s.parallel) { data.steps.push(s.parallel); continue; }
     const w = {};
     for (const r of s.with) if (r.key) w[r.key] = parseValue(r.value);
     const entry = { id: s.id, with: w, model: s.model, effort: s.effort, column: s.column };
@@ -344,8 +346,15 @@ function renderForm() {
     field("inputs", inputRows(m.inputs)));
 }
 
+function parallelSteps(entry) {
+  return (Array.isArray(entry.parallel) ? entry.parallel : []).map((e) => (isMap(e) ? e : { id: e }));
+}
+function loopTargets(e) {
+  if (!e.parallel) return [e.id];
+  return [e.parallel.name, ...parallelSteps(e.parallel).flatMap((s) => [s.name, s.id])].filter(Boolean);
+}
 function nearestIndex(i, id) {
-  for (let j = i; j >= 0; j--) if (state.model.steps[j].id === id) return j;
+  for (let j = i; j >= 0; j--) if (loopTargets(state.model.steps[j]).includes(id)) return j;
   return -1;
 }
 function loopMarkText(s) {
@@ -357,7 +366,8 @@ function backToChoices(i, backTo) {
   const choices = [];
   state.model.steps.slice(0, i + 1).forEach((e, j) => {
     if (e.choice) return;
-    if (nearestIndex(i, e.id) === j) choices.push([String(j), `${j + 1}. ${e.id}`]);
+    const target = loopTargets(e)[0];
+    if (nearestIndex(i, target) === j) choices.push([String(j), `${j + 1}. ${target}`]);
   });
   if (backTo !== null && nearestIndex(i, backTo) < 0) choices.push(["missing", `${backTo || "?"} (not found)`]);
   return choices;
@@ -380,7 +390,7 @@ function loopBlock(s, i, tag) {
     if (target.value === "") s.loop = null;
     else {
       s.loop = s.loop || loopOf({ back_to: "", while: "", max: DEFAULT_LOOP_MAX });
-      s.loop.back_to = state.model.steps[Number(target.value)].id;
+      s.loop.back_to = loopTargets(state.model.steps[Number(target.value)])[0];
       s.loop.edited = true;
     }
     renderPipeline();
@@ -412,7 +422,7 @@ function redirectMark(s) {
   return tag;
 }
 function targetNames() {
-  const ids = state.model.steps.filter((e) => !e.choice).map((e) => e.name || e.id);
+  const ids = state.model.steps.filter((e) => !e.choice).map((e) => e.name || loopTargets(e)[0]);
   return ids.filter((id) => ids.indexOf(id) === ids.lastIndexOf(id));
 }
 function ruleRow(s, rule, number, listId, tag) {
@@ -461,9 +471,22 @@ function redirectBlock(s, i, tag) {
   box.append(el("button", { type: "button", onclick: add }, "Add rule"));
   return box;
 }
+function stepText(e) {
+  if (!isMap(e)) return e;
+  if ("parallel" in e) return `(${parallelText(e)})`;
+  return e.name ? `${e.id} (${e.name})` : e.id;
+}
+function parallelText(entry) { return parallelSteps(entry).map(stepText).join(" + ") || "no step"; }
 function pathText(steps) {
   if (!Array.isArray(steps)) return "(not valid)";
-  return steps.map((e) => (isMap(e) ? e.name ? `${e.id} (${e.name})` : e.id : e)).join(" → ") || "(no step)";
+  return steps.map(stepText).join(" → ") || "(no step)";
+}
+function parallelRow(s, i) {
+  return el("div", { class: "card", "data-row": "1" }, el("div", { class: "head" },
+    el("span", { class: "muted" }, String(i + 1)), el("span", { class: "grow" }, `Parallel steps${s.parallel.name ? ` ${s.parallel.name}` : ""}`),
+    el("span", { class: "tag" }, "read-only")),
+    el("div", { class: "path" }, parallelText(s.parallel)),
+    el("div", { class: "muted" }, "Edit parallel steps in the pipeline file"));
 }
 function choiceRow(s, i) {
   const paths = isMap(s.choice.paths) ? s.choice.paths : {};
@@ -479,7 +502,7 @@ function choiceRow(s, i) {
 function renderPipeline() {
   const box = clear(byId("pipeline"));
   if (!state.model.steps.length) box.append(el("div", { class: "muted" }, "Drag steps here."));
-  state.model.steps.forEach((s, i) => box.append(s.choice ? choiceRow(s, i) : pipelineRow(s, i)));
+  state.model.steps.forEach((s, i) => box.append(s.choice ? choiceRow(s, i) : s.parallel ? parallelRow(s, i) : pipelineRow(s, i)));
 }
 function pipelineRow(s, i) {
   const info = state.steps.find((x) => x.id === s.id);
