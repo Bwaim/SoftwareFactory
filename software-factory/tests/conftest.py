@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+import fake_herdr
+
 SF = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = SF.parent
 VERIF = PROJECT_ROOT / "verification" / "software-factory"
@@ -34,13 +36,70 @@ def commit_all(repo, message):
 def factory_home(tmp_path, monkeypatch):
     home = tmp_path / "factory-home"
     monkeypatch.setenv("FACTORY_HOME", str(home))
-    monkeypatch.delenv("FACTORY_TASK", raising=False)
+    for name in ("FACTORY_TASK", "HERDR_ENV", "HERDR_WORKSPACE_ID", "HERDR_TAB_ID"):
+        monkeypatch.delenv(name, raising=False)
     # Never build or run the real notifier app in ~/Applications.
     monkeypatch.setenv("FACTORY_NOTIFIER_APP", str(tmp_path / "Applications" / "CAPTN Dashboard Notifier.app"))
     monkeypatch.setenv("FACTORY_DASHBOARD_APP", str(tmp_path / "Applications" / "CAPTN Dashboard.app"))
     monkeypatch.setenv("FACTORY_LSREGISTER", "")
     monkeypatch.setenv("FACTORY_NO_UPDATE_CHECK", "1")
     return home
+
+
+class Herdr:
+    def __init__(self, folder):
+        self.folder = folder
+
+    def add_workspace(self, workspace_id, checkout=None, linked_to=None, tabs=None):
+        worktree = fake_herdr.worktree_data(checkout, linked_to or checkout) if checkout else None
+        with fake_herdr.open_state(self.folder) as state:
+            state.add_workspace(workspace_id, worktree=worktree, tabs=tabs)
+
+    def remove_workspace(self, workspace_id):
+        with fake_herdr.open_state(self.folder) as state:
+            state.remove_workspace(state.find_workspace(workspace_id))
+
+    def add_tab(self, workspace_id, tab_id, agent_status="unknown"):
+        with fake_herdr.open_state(self.folder) as state:
+            state.add_tab(state.find_workspace(workspace_id), tab_id, agent_status)
+
+    def add_agent(self, name, tab_id, status="idle", focused=False):
+        with fake_herdr.open_state(self.folder) as state:
+            state.add_agent(name, tab_id, status, focused)
+
+    def answer(self, command, stdout="", stderr="", exit_code=0, error=None, times=None):
+        if error:
+            stderr, exit_code = fake_herdr.error_text(error), 1
+        with fake_herdr.open_state(self.folder) as state:
+            state.add_answer(command, stdout, stderr, exit_code, times)
+
+    def fail(self, *commands):
+        for command in commands:
+            self.answer(command, error="server_unavailable")
+
+    def clear_answers(self):
+        with fake_herdr.open_state(self.folder) as state:
+            state.answers.clear()
+
+    def calls(self):
+        return fake_herdr.read_calls(self.folder)
+
+    def closed(self, kind="workspace"):
+        return [call[2] for call in self.calls() if call[:2] == [kind, "close"]]
+
+
+@pytest.fixture
+def herdr(tmp_path, monkeypatch):
+    folder = tmp_path / "fake-herdr"
+    bindir = folder / "bin"
+    bindir.mkdir(parents=True)
+    exe = bindir / "herdr"
+    exe.write_text(f"#!/bin/sh\nexec python3 '{fake_herdr.__file__}' \"$@\"\n")
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv(fake_herdr.FOLDER_VARIABLE, str(folder))
+    monkeypatch.setenv("HERDR_ENV", "1")
+    return Herdr(folder)
 
 
 @pytest.fixture

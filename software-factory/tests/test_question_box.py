@@ -2,9 +2,9 @@ import pytest
 
 from conftest import events, fake_calls, fake_config, task_from_pipeline, task_json, write_pipeline
 from factory import engine, repo, session
+from factory.adapters.herdr import HerdrAdapter
 from factory.errors import FactoryError
 from serverutil import info, request
-from test_herdr_adapter import herdr_env
 
 QUESTION_MESSAGE = "The session shows a question box. Answer it in the task tab: factory terminal focus t1."
 CLAUDE_QUESTION_SCREEN = "Approve the result?\n❯ 1. Approve\n  2. Request changes\nEnter to select · ↑/↓ to navigate · Esc to cancel\n"
@@ -87,12 +87,13 @@ def test_prompts_ask_in_plain_text(ctx, awaiting):
     assert session.ASK_IN_TEXT in out.stdout
 
 
-def test_herdr_detects_question_box_on_screen(herdr_env, monkeypatch):
-    adapter, calls = herdr_env
-    monkeypatch.setenv("FAKE_HERDR_PRESENT", "1")
+def test_herdr_detects_question_box_on_screen(herdr, origin_repo):
+    adapter = HerdrAdapter(repo.load_ctx(cwd=origin_repo))
+    herdr.add_workspace("w9")
+    herdr.add_agent("t1", "w9:t1")
     handle = {"agent": "t1", "tab": "w9:t1"}
-    monkeypatch.setenv("FAKE_HERDR_SCREEN", CLAUDE_QUESTION_SCREEN)
+    herdr.answer("agent read", stdout=CLAUDE_QUESTION_SCREEN)
     assert adapter.question_box(handle) is True
-    assert ["agent", "read", "t1", "--source", "visible"] in calls()
-    monkeypatch.setenv("FAKE_HERDR_SCREEN", "Enter to select\n" + "output line\n" * 20 + "> \n")
+    assert ["agent", "read", "t1", "--source", "visible"] in herdr.calls()
+    herdr.answer("agent read", stdout="Enter to select\n" + "output line\n" * 20 + "> \n")
     assert adapter.question_box(handle) is False
