@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .. import fsio, notifier
@@ -10,9 +11,16 @@ from .base import OPTIONAL, Adapter, AdapterError, herdr_name
 
 TRUST_MARKERS = ("is this a project you created or one you trust", "yes, i trust this folder")
 START_TIMEOUT_MS = 60000
+SHELL_READY_LIMIT_SECONDS = 15
+SHELL_RETRY_PAUSE_SECONDS = 0.5
+PANE_BUSY = "agent_pane_busy"
 QUESTION_BOX_MARKERS = ("enter to select", "↑/↓ to navigate", "esc to cancel")
 SCREEN_BOTTOM_LINES = 15
 GROUP_CLOSE_REQUIRED = "workspace_group_close_required"
+
+
+def failure(args, r):
+    return AdapterError(f"herdr {' '.join(args[:2])} failed: {(r.stderr or r.stdout).strip()}")
 
 
 def run(args, timeout=60, check=True):
@@ -23,7 +31,7 @@ def run(args, timeout=60, check=True):
     except OSError as e:
         raise AdapterError(f"herdr {' '.join(args[:2])} could not run: {e}")
     if check and r.returncode != 0:
-        raise AdapterError(f"herdr {' '.join(args[:2])} failed: {(r.stderr or r.stdout).strip()}")
+        raise failure(args, r)
     return r
 
 
@@ -128,6 +136,22 @@ class HerdrAdapter(Adapter):
         r = run(["agent", "read", name, "--source", "recent-unwrapped", "--lines", "60"], check=False)
         return r.stdout
 
+    def start_agent(self, name, pane, claude_args):
+        args = ["agent", "start", name, "--kind", "claude", "--pane", pane, "--timeout", str(START_TIMEOUT_MS), "--", *claude_args]
+        deadline = time.monotonic() + SHELL_READY_LIMIT_SECONDS
+        while True:
+            r = run(args, timeout=START_TIMEOUT_MS // 1000 + 30, check=False)
+            if r.returncode == 0:
+                return
+            if PANE_BUSY not in f"{r.stdout}{r.stderr}":
+                raise failure(args, r)
+            if time.monotonic() + SHELL_RETRY_PAUSE_SECONDS >= deadline:
+                raise AdapterError(
+                    f"The shell in the new Herdr tab was not ready after {SHELL_READY_LIMIT_SECONDS} seconds. "
+                    "Check that your shell startup files do not wait for input or run a slow command, then launch again."
+                )
+            time.sleep(SHELL_RETRY_PAUSE_SECONDS)
+
     def start_session(self, name, cwd, prompt, claude_args):
         name = herdr_name(name)
         if self.find_agent(name) is not None:
@@ -143,8 +167,7 @@ class HerdrAdapter(Adapter):
                 if extra:
                     handle["extra_workspaces"] = extra
                     self.record_shared(extra)
-            run(["agent", "start", name, "--kind", "claude", "--pane", pane, "--timeout", str(START_TIMEOUT_MS), "--", *claude_args],
-                timeout=START_TIMEOUT_MS // 1000 + 30)
+            self.start_agent(name, pane, claude_args)
             agent_started = True
             run(["agent", "prompt", name, prompt], timeout=60)
         except Exception as e:
