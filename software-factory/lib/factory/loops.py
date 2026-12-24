@@ -1,5 +1,5 @@
 from . import keys
-from .registry import CREATE_WORKTREE, apart, places, spans
+from .registry import CREATE_WORKTREE, apart, find_entries, is_last, places, spans, step_where
 
 LOOP_FIELDS = ("back_to", "while", "max")
 LOOP_MAX = 20
@@ -53,8 +53,9 @@ def reset_counts(task, target, jumping=None):
 
 
 def holds(task, loop, position):
-    where = lambda i: (task["steps"][i].get("choice"), task["steps"][i].get("choice_path"))
-    return loop["first"] <= position <= loop["last"] and not apart(where(position), where(loop["last"]))
+    if not loop["first"] <= position <= loop["last"]:
+        return False
+    return not apart(step_where(task["steps"][position]), step_where(task["steps"][loop["last"]]))
 
 
 def current_loop(task):
@@ -86,8 +87,7 @@ def loop_range(found, i):
 def redirect_ranges(found, i):
     rules = found[i].entry.get("redirect")
     targets = [rule.get("to") for rule in rules if isinstance(rule, dict)] if isinstance(rules, list) else []
-    return [(j, i) for j in range(i + 1) for to in targets
-            if to is not None and to in (found[j].entry.get("id"), found[j].entry.get("name"))]
+    return [(j, i) for to in targets for j in find_entries(found, to) if j <= i]
 
 
 def in_range(found, j, i):
@@ -157,7 +157,7 @@ def check_one(reg, found, i, problems, ranges):
                 warning(f"Step `{sid}`: no step inside the loop outputs `{key}`. The loop never ends early.")
             elif all(out["optional"] for out in outputs):
                 warning(f"Step `{sid}`: `{key}` is optional in every step that outputs it inside the loop.")
-    if all(apart(found[i].where, place.where) for place in found[i + 1:]):
+    if is_last(found, i):
         warning(f"Step `{sid}`: the loop is on the last step. At the limit, the task finishes without asking the user. "
                 "Add a step after it, for example `user-validation`.")
 

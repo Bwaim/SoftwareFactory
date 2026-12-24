@@ -167,7 +167,7 @@ def test_check_warns_when_nothing_sets_the_key(inited):
 @pytest.mark.parametrize("first, second, message", [
     ("Bad Name", "ok", "Step `a`: the name `Bad Name` must be lowercase: letters, digits, `-` or `_`, starting with a letter."),
     ("b", "ok", "Step `a`: the name `b` is the id of a step. Use another name."),
-    ("same", "same", "The name `same` is used twice. Each name must be unique in the pipeline."),
+    ("same", "same", "Two steps use the name `same`. Each name must be unique in the pipeline."),
 ])
 def test_check_refuses_a_bad_name(inited, first, second, message):
     write_steps(inited, "a", "b")
@@ -180,3 +180,24 @@ def test_a_key_set_later_in_a_redirect_range_is_available(inited):
     write_steps(inited, "after")
     rule = {"when": "verdict", "is": "bad", "to": "write", "max": 2}
     assert check_messages(inited, ["write", {"id": "review", "redirect": [rule]}, "after"]) == []
+
+
+def test_check_refuses_a_redirect_to_the_name_of_create_worktree(inited):
+    write_step(inited.fdir, "r", {"outputs": {"verdict": TEXT}})
+    write_steps(inited, "after")
+    rule = {"when": "verdict", "is": "x", "to": "tree", "max": 2}
+    messages = check_messages(inited, [{"id": "create-worktree", "name": "tree"}, {"id": "r", "redirect": [rule]}, "after"], worktree=True)
+    assert ("error", "Step `r`: `redirect` rule 1: `to` cannot be `create-worktree`. It cannot run again.") in messages
+
+
+def test_the_limit_message_gives_a_target_that_goto_accepts(inited):
+    write_steps(inited, "write", "after")
+    write_step(inited.fdir, "g", {"type": "group", "steps": ["write"]}, body="")
+    write_step(inited.fdir, "r", {"outputs": {"verdict": TEXT}})
+    rule = {"when": "verdict", "is": "bad", "to": "write", "max": 1}
+    run = start(inited, ["write", {"id": "r", "redirect": [rule]}, "g", "after"], state={"verdict": "bad"})
+    for _ in range(3):
+        finish_step(run)
+    assert 'factory goto "1"' in finish_step(run).stdout
+    run("goto", "1", "--reason", "again")
+    assert current_id(inited) == "write"

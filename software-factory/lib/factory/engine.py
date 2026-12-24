@@ -348,6 +348,11 @@ def stepped(ctx, tid, task, info):
     return "The pipeline is finished. Tell the user that the task is finished."
 
 
+def advance(ctx, tid, event_type, position, statuses=ADVANCE_STATUSES, first_event=None, decide=None):
+    task, info = move(ctx, tid, event_type, position, statuses, first_event, decide)
+    return stepped(ctx, tid, task, info)
+
+
 def done(ctx, tid):
     task = state.load(ctx, tid)
     if task["status"] == "finished":
@@ -419,9 +424,8 @@ def redirected(ctx, tid, task, info):
 
 
 def target_name(task, index):
-    path = task["steps"][index]["path"]
-    same = [step for step in task["steps"] if step["path"] == path]
-    return state.step_path_str(task, index) if len(same) == 1 else str(index + 1)
+    path = state.step_path_str(task, index)
+    return path if len(matching_positions(task, path)) == 1 else str(index + 1)
 
 
 def decide_loop(t, info):
@@ -465,8 +469,7 @@ def skip(ctx, tid):
     entry, step = load_step(ctx, task)
     if step.required:
         raise FactoryError(f"The step `{step.id}` is required. It cannot be skipped.")
-    task, info = move(ctx, tid, "step_skipped", task["position"], ADVANCE_STATUSES, None, lambda t, info: routes.mark_skipped(t))
-    return stepped(ctx, tid, task, info)
+    return advance(ctx, tid, "step_skipped", task["position"], decide=lambda t, info: routes.mark_skipped(t))
 
 
 def step_place(task, index):
@@ -477,20 +480,20 @@ def step_place(task, index):
     return f"{line}, in the path `{step['choice_path']}` of the choice on `{task['choices'][step['choice']]['key']}`"
 
 
+def matching_positions(task, target):
+    parts = [p.strip() for p in target.split(">") if p.strip()]
+    return [i for i, step in enumerate(task["steps"])
+            if step["path"] == parts or (len(parts) == 1 and parts[0] in (step["path"][-1], step.get("name")))]
+
+
 def find_target(task, target):
     steps = task["steps"]
-    parts = [p.strip() for p in target.split(">") if p.strip()]
-
-    def matches(step):
-        path = step["path"]
-        return path == parts or (len(parts) == 1 and parts[0] in (path[-1], step.get("name")))
-
-    if len(parts) == 1 and parts[0].isdecimal():
-        found = [int(parts[0]) - 1]
+    if target.strip().isdecimal():
+        found = [int(target) - 1]
         if not 0 <= found[0] < len(steps):
             raise FactoryError(f"The position must be between 1 and {len(steps)}.")
     else:
-        found = [i for i, step in enumerate(steps) if matches(step)]
+        found = matching_positions(task, target)
     if not found:
         raise FactoryError(f"This task has no step `{target}`.")
     if len(found) > 1:

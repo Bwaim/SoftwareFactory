@@ -68,6 +68,20 @@ def places(entries):
     return found
 
 
+def step_where(step):
+    return step.get("choice"), step.get("choice_path")
+
+
+def is_last(found, i):
+    return all(apart(found[i].where, place.where) for place in found[i + 1:])
+
+
+def find_entries(found, target):
+    if not isinstance(target, str):
+        return []
+    return [i for i, place in enumerate(found) if target in (place.entry.get("id"), place.entry.get("name"))]
+
+
 def step_entries(data):
     steps = data.get("steps") if isinstance(data, dict) else None
     if not isinstance(steps, list):

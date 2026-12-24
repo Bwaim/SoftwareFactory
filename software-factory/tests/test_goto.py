@@ -108,3 +108,12 @@ def test_third_jump_blocks(inited):
             run("next"); run("done")
     t = task_json(inited.fdir, "t1")
     assert t["status"] == "blocked" and t["status_reason"] == "loop on a"
+
+
+def test_a_jump_back_before_the_choice_closes_the_path(inited):
+    write_steps(inited, "start", "a", "b", "after")
+    run = start(inited, ["start", choice({"x": ["a"], "y": ["b"]}), "after"], state={"kind": "x"})
+    finish_step(run)
+    run("goto", "start", "--reason", "x")
+    run("state", "set", "kind", "y")
+    assert "did not take the path `x`" in refused(run, "a")

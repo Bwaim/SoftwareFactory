@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from conftest import SF, write_pipeline, write_step
-from factory import repo, settings
+from factory import settings
 from serverutil import info, request
 from test_choices import TEXT, choice, write_steps
 from test_loop_authoring import EDITOR, ROUND_TRIP, extract

@@ -1,7 +1,8 @@
 from . import keys
 from .errors import FactoryError
 from .loops import LOOP_MAX, reset_counts
-from .registry import CREATE_WORKTREE, apart, is_choice, is_valid_id, normalize_entry, paths_of, places, spans
+from .registry import (CREATE_WORKTREE, apart, find_entries, is_choice, is_last, is_valid_id, normalize_entry, paths_of, places, spans,
+                       step_where)
 
 CHOICE_FIELDS = ("choice", "paths", "default")
 RULE_FIELDS = ("when", "is", "to", "max")
@@ -37,10 +38,6 @@ def choice_rows(reg, entries):
         rows.append({"key": entry["choice"], "paths": ranges, "default": entry.get("default"),
                      "first": first, "join": position, "taken": None})
     return rows
-
-
-def find_entries(found, to):
-    return [j for j, place in enumerate(found) if to in (place.entry.get("id"), place.entry.get("name"))]
 
 
 def redirect_rows(reg, entries):
@@ -125,7 +122,7 @@ def mark_skipped(task):
 
 
 def in_other_path(a, b):
-    return apart((a.get("choice"), a.get("choice_path")), (b.get("choice"), b.get("choice_path")))
+    return apart(step_where(a), step_where(b))
 
 
 def passed(task, start, target):
@@ -141,6 +138,9 @@ def jump(task, target, start, counter=None):
     else:
         marked = {i for i in marked if i < target}
         reset_counts(task, target, counter)
+        for choice in task_choices(task):
+            if choice["first"] > target:
+                choice["taken"] = None
     index = task["steps"][target].get("choice")
     if index is not None:
         marked |= other_paths(task["choices"][index])
@@ -198,6 +198,8 @@ def check_choice(entry, error):
             error(f"{who}: the path name `{name}` must not start or end with a space.")
         if not isinstance(inner, list):
             error(f"{who}: the path `{name}` must be a list of steps.")
+        elif not all(isinstance(e, (str, dict)) for e in inner):
+            error(f"{who}: each entry of the path `{name}` must be a step id or a map with an `id`.")
         elif any(is_choice(normalize_entry(e)) for e in inner if isinstance(e, dict)):
             error(f"{who}: the path `{name}` cannot contain another choice.")
     if "default" in entry and entry["default"] not in list(paths):
@@ -216,16 +218,16 @@ def check_names(reg, found, error):
         elif name in ids:
             error(f"Step `{sid}`: the name `{name}` is the id of a step. Use another name.")
         elif name in used:
-            error(f"The name `{name}` is used twice. Each name must be unique in the pipeline.")
+            error(f"Two steps use the name `{name}`. Each name must be unique in the pipeline.")
         else:
             used.add(name)
 
 
 def check_target(found, i, to, who, error):
-    if to == CREATE_WORKTREE:
+    matches = find_entries(found, to)
+    if to == CREATE_WORKTREE or any(found[j].entry.get("id") == CREATE_WORKTREE for j in matches):
         error(f"{who}: `to` cannot be `create-worktree`. It cannot run again.")
         return None
-    matches = find_entries(found, to) if isinstance(to, str) else []
     if not matches:
         error(f"{who}: `to` must be the id or the name of a step of the pipeline.")
     elif len(matches) > 1:
@@ -235,10 +237,6 @@ def check_target(found, i, to, who, error):
     else:
         return matches[0]
     return None
-
-
-def is_last(found, i):
-    return all(apart(found[i].where, place.where) for place in found[i + 1:])
 
 
 def required_between(reg, found, i, target):

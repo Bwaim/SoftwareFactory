@@ -319,3 +319,10 @@ def test_a_loop_cannot_go_back_into_another_path(inited):
     loop = {"back_to": "a", "while": "findings", "max": 2}
     steps = ["triage", choice({"x": ["a"], "y": [{"id": "review", "loop": loop}]}), "after"]
     assert ("error", "Step `review`: `loop.back_to` is in another path. Use a step of the main list or of the same path.") in check_messages(inited, steps)
+
+
+@pytest.mark.parametrize("bad", [1, None, ["a"]])
+def test_check_refuses_an_entry_of_a_path_that_is_not_a_step(inited, bad):
+    write_step(inited.fdir, "a", {"outputs": {"kind": TEXT}})
+    assert ("error", "The choice on `kind`: each entry of the path `x` must be a step id or a map with an `id`.") in check_messages(
+        inited, ["a", choice({"x": ["a", bad]}), "a"])
