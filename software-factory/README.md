@@ -662,7 +662,7 @@ You can also set it in the "Settings" popup.
 
 `id`, `description`, `category`, `type` (`ai`, `command` or `group`), `outputs`, `done_when`, `done_check`, `config`, `required`, `run_in`, `model`, `effort` (only for `ai`), `requires`, `column`, `wait_external`, `exclusive`, `steps` (only for `group`).
 
-`factory done`, `factory wait` and `factory run-command` refuse a step that `factory next` did not start. They also refuse a slash step whose command was not typed into the session. The refusal changes nothing in the task. Run `factory next`, then follow its instructions.
+`factory done`, `factory wait` and `factory run-command` refuse a step that `factory next` did not start. They also refuse a slash step when `factory next` did not type its command into the session. The refusal changes nothing in the task. Run `factory next`, then follow its instructions.
 
 `factory done` then checks, in this order: every output that is not optional is set, every `file` output points to a path that exists, a `command` step's last `factory run-command` exited with 0, then the `done_check`.
 

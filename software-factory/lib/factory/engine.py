@@ -85,6 +85,7 @@ def start(ctx, tid, entry, step):
     def change(t):
         t["started"] = t["position"]
         t["slash_sent"] = False
+        t["slash_pending"] = False
         pending.extend(on_start(ctx, t, entry, step))
 
     task = state.update(ctx, tid, change)
@@ -104,16 +105,8 @@ def step_line(task):
     return f"Step {task['position'] + 1} of {len(task['steps'])}: {state.step_path_str(task)}"
 
 
-def step_prompt(task, step, values):
-    return render.fill(step.body, key_values(task), values) if step.type == "ai" else ""
-
-
-def is_typed(step, prompt):
-    return step.type == "ai" and step.run_in != "subagent" and render.is_slash(prompt)
-
-
 def render_step(ctx, task, entry, step, values):
-    prompt = step_prompt(task, step, values)
+    prompt = render.fill(step.body, key_values(task), values) if step.type == "ai" else ""
     model, effort = settings(entry, step)
     slash = type_slash(ctx, task, step, prompt)
     return render.step_text(step, prompt, step_line(task), keys.outputs_of(step), model, effort, loops.controlled_keys(task, step),
@@ -121,12 +114,15 @@ def render_step(ctx, task, entry, step, values):
 
 
 def type_slash(ctx, task, step, prompt):
-    if not is_typed(step, prompt):
+    if step.type != "ai" or step.run_in == "subagent" or not render.is_slash(prompt):
+        if task.get("slash_pending"):
+            state.update(ctx, task["id"], lambda t: t.update(slash_pending=False))
         return None
     if task.get("slash_sent"):
         return "sent"
+    state.update(ctx, task["id"], lambda t: t.update(slash_pending=True))
     session.send_prompt(ctx, task["id"], render.split_slash(prompt)[0])
-    state.update(ctx, task["id"], lambda t: t.update(slash_sent=True))
+    state.update(ctx, task["id"], lambda t: t.update(slash_sent=True, slash_pending=False))
     return "typed"
 
 
@@ -168,15 +164,8 @@ def require_not_queued(task):
         raise FactoryError(WAITS_FOR.format(name=wait["name"]))
 
 
-def slash_untyped(ctx, task, entry, step):
-    if task.get("slash_sent"):
-        return False
-    values, _ = config.resolve(ctx, step, entry.get("with"))
-    return is_typed(step, step_prompt(task, step, values))
-
-
-def require_started(ctx, task, entry, step):
-    if task.get("started") != task["position"] or slash_untyped(ctx, task, entry, step):
+def require_started(task, step):
+    if task.get("started") != task["position"] or task.get("slash_pending"):
         raise FactoryError(NOT_STARTED.format(id=step.id))
 
 
@@ -350,7 +339,7 @@ def done(ctx, tid):
     require_running(task)
     require_not_queued(task)
     entry, step = load_step(ctx, task)
-    require_started(ctx, task, entry, step)
+    require_started(task, step)
     problem = output_problem(task, step)
     if problem:
         events.log(ctx, tid, "done_check_failed", state.step_path_str(task), output=problem)
@@ -465,7 +454,7 @@ def wait(ctx, tid):
     require_running(task)
     require_not_queued(task)
     entry, step = load_step(ctx, task)
-    require_started(ctx, task, entry, step)
+    require_started(task, step)
     if not step.wait_external:
         raise FactoryError(f"The step `{step.id}` does not wait for an external event.")
     reason = step.done_when or "An external event."
@@ -600,7 +589,7 @@ def run_command(ctx, tid):
     require_running(task)
     require_not_queued(task)
     entry, step = load_step(ctx, task)
-    require_started(ctx, task, entry, step)
+    require_started(task, step)
     if step.type != "command":
         raise FactoryError(f"The step `{step.id}` is not a `command` step.")
     values, missing = config.resolve(ctx, step, entry.get("with"))
