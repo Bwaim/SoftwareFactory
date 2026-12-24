@@ -27,3 +27,7 @@ _Avoid_: Branch (it means the git branch)
 **Redirect**:
 A jump to a named step, before or after the current step, that the pipeline defines and the value of a task key starts.
 _Avoid_: Goto (it is the manual jump that the user approves), branch
+
+**Parallel entry**:
+A point in a pipeline where two or more steps run at the same time, in the same task. The task goes to the next entry when every step is done or skipped.
+_Avoid_: Parallel group (a group is a sequence of steps), fork
