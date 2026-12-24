@@ -70,9 +70,12 @@ class Herdr:
     def answer(self, command, stdout="", stderr="", exit_code=0, error=None, times=None):
         if error:
             stderr, exit_code = fake_herdr.error_text(error), 1
-        forced = {"command": command, "stdout": stdout, "stderr": stderr, "exit_code": exit_code, "times": times}
         with fake_herdr.open_state(self.folder) as state:
-            state.answers.insert(0, forced)
+            state.add_answer(command, stdout, stderr, exit_code, times)
+
+    def fail(self, *commands):
+        for command in commands:
+            self.answer(command, error="server_unavailable")
 
     def clear_answers(self):
         with fake_herdr.open_state(self.folder) as state:

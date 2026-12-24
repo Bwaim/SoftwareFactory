@@ -15,11 +15,6 @@ def adapter(herdr, origin_repo):
     return HerdrAdapter(repo.load_ctx(cwd=origin_repo))
 
 
-def fail_every_close(herdr):
-    for command in ("tab close", "workspace close"):
-        herdr.answer(command, error="close_failed")
-
-
 def show_trust_dialog(herdr):
     herdr.answer("agent start", error="agent_not_ready")
     herdr.answer("agent read", stdout=TRUST_SCREEN)
@@ -66,6 +61,7 @@ def test_workspace_with_other_tab_only_our_tab_closed(adapter, herdr, origin_rep
 
 
 def test_already_open_worktree_workspace_not_owned(adapter, herdr, origin_repo):
+    herdr.add_workspace("w5", checkout=origin_repo)
     herdr.add_workspace("w9", checkout=origin_repo / "wt", linked_to=origin_repo)
     handle = adapter.start_session("t1", origin_repo / "wt", "p", [])
     assert handle == {"agent": "t1", "tab": "w9:t2"}
@@ -257,7 +253,7 @@ def test_herdr_focused_refused_when_agent_in_other_tab(adapter, herdr):
 
 def test_close_fails_when_tab_stays(adapter, herdr, origin_repo):
     handle = adapter.start_session("t1", origin_repo / "wt", "p", [])
-    fail_every_close(herdr)
+    herdr.fail("tab close", "workspace close")
     with pytest.raises(AdapterError):
         adapter.close(handle)
 
@@ -270,9 +266,7 @@ def test_close_of_gone_tab_is_success(adapter, herdr, origin_repo):
 
 def test_close_fails_when_list_fails(adapter, herdr, origin_repo):
     handle = adapter.start_session("t1", origin_repo / "wt", "p", [])
-    fail_every_close(herdr)
-    for command in ("tab list", "workspace list"):
-        herdr.answer(command, exit_code=1)
+    herdr.fail("tab list", "workspace list", "tab close", "workspace close")
     with pytest.raises(AdapterError):
         adapter.close(handle)
 
@@ -291,17 +285,17 @@ def test_close_first_task_while_others_run_has_no_problem(adapter, herdr, origin
     else:
         herdr.answer("workspace close w8", error="workspace_group_close_required")
     assert adapter.close(handle) == []
+    assert ("w8" in herdr.closed()) is not linked_workspace_is_listed
     assert recorded(origin_repo) == ["w8"]
     assert not any("--group" in c for c in herdr.calls())
 
 
 def test_close_last_task_closes_main_workspace(adapter, herdr, origin_repo):
     first = adapter.start_session("t1", origin_repo / "wt", "p", [])
-    herdr.add_workspace("w6", checkout="/wt2", linked_to=origin_repo)
+    second = adapter.start_session("t2", origin_repo / "wt2", "p", [])
     assert adapter.close(first) == []
     assert "w8" not in herdr.closed()
-    herdr.remove_workspace("w6")
-    assert adapter.close({"agent": "t2", "tab": "w9:t2"}) == []
+    assert adapter.close(second) == []
     assert ["workspace", "close", "w8"] in herdr.calls()
     assert not any("--group" in c for c in herdr.calls())
     assert recorded(origin_repo) == []

@@ -7,13 +7,8 @@ from conftest import write_pipeline, write_step
 from factory import delete, launch, repo, session, state
 
 
-def fail(herdr, *commands):
-    for command in commands:
-        herdr.answer(command, error="server_unavailable")
-
-
 def herdr_does_not_answer(herdr):
-    fail(herdr, "tab list", "workspace list", "tab close", "workspace close")
+    herdr.fail("tab list", "workspace list", "tab close", "workspace close")
 
 
 def tab_list_is_unreadable(herdr):
@@ -21,7 +16,7 @@ def tab_list_is_unreadable(herdr):
 
 
 def every_close_fails(herdr):
-    fail(herdr, "tab close", "workspace close")
+    herdr.fail("tab close", "workspace close")
 
 
 HERDR_FAILURES = [herdr_does_not_answer, tab_list_is_unreadable, every_close_fails]

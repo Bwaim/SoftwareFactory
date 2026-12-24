@@ -112,6 +112,9 @@ class State:
                 return
         self.add_workspace(self.new_workspace_id(MAIN_ID), label="main", worktree=worktree)
 
+    def add_answer(self, command, stdout, stderr, exit_code, times):
+        self.answers.insert(0, {"command": command, "stdout": stdout, "stderr": stderr, "exit_code": exit_code, "times": times})
+
     def take_answer(self, args):
         for answer in self.answers:
             words = answer["command"].split()
@@ -302,8 +305,10 @@ def main():
         f.write(json.dumps(args) + "\n")
     with open_state(folder) as state:
         stdout, stderr, exit_code = execute(state, args)
-    print(stdout)
-    print(stderr, file=sys.stderr)
+    if stdout:
+        print(stdout)
+    if stderr:
+        print(stderr, file=sys.stderr)
     return exit_code
 
 
