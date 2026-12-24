@@ -21,6 +21,7 @@ EXCLUSIVE_WAIT = ("The step `{id}` needs `{name}`, now used by task `{holder}`. 
 WAITS_FOR = "The step waits for `{name}`. End your turn. The factory sends you a message when it is free."
 NOT_EXTERNAL = ("Task {id} waits for `{name}`, not for an external event. "
                 "Release it with `factory exclusive release {name} --force` if the holder is stuck.")
+NOT_STARTED = "The step `{id}` has not started. Run `factory next` and follow its instructions."
 
 
 def cmd(task, text):
@@ -103,8 +104,16 @@ def step_line(task):
     return f"Step {task['position'] + 1} of {len(task['steps'])}: {state.step_path_str(task)}"
 
 
+def step_prompt(task, step, values):
+    return render.fill(step.body, key_values(task), values) if step.type == "ai" else ""
+
+
+def is_typed(step, prompt):
+    return step.type == "ai" and step.run_in != "subagent" and render.is_slash(prompt)
+
+
 def render_step(ctx, task, entry, step, values):
-    prompt = render.fill(step.body, key_values(task), values) if step.type == "ai" else ""
+    prompt = step_prompt(task, step, values)
     model, effort = settings(entry, step)
     slash = type_slash(ctx, task, step, prompt)
     return render.step_text(step, prompt, step_line(task), keys.outputs_of(step), model, effort, loops.controlled_keys(task, step),
@@ -112,7 +121,7 @@ def render_step(ctx, task, entry, step, values):
 
 
 def type_slash(ctx, task, step, prompt):
-    if step.type != "ai" or step.run_in == "subagent" or not render.is_slash(prompt):
+    if not is_typed(step, prompt):
         return None
     if task.get("slash_sent"):
         return "sent"
@@ -157,6 +166,18 @@ def require_not_queued(task):
     wait = task.get("exclusive_wait")
     if wait:
         raise FactoryError(WAITS_FOR.format(name=wait["name"]))
+
+
+def slash_untyped(ctx, task, entry, step):
+    if task.get("slash_sent"):
+        return False
+    values, _ = config.resolve(ctx, step, entry.get("with"))
+    return is_typed(step, step_prompt(task, step, values))
+
+
+def require_started(ctx, task, entry, step):
+    if task.get("started") != task["position"] or slash_untyped(ctx, task, entry, step):
+        raise FactoryError(NOT_STARTED.format(id=step.id))
 
 
 def require_open(task):
@@ -329,6 +350,7 @@ def done(ctx, tid):
     require_running(task)
     require_not_queued(task)
     entry, step = load_step(ctx, task)
+    require_started(ctx, task, entry, step)
     problem = output_problem(task, step)
     if problem:
         events.log(ctx, tid, "done_check_failed", state.step_path_str(task), output=problem)
@@ -441,13 +463,21 @@ def goto(ctx, tid, target, reason):
 def wait(ctx, tid):
     task = state.load(ctx, tid)
     require_running(task)
+    require_not_queued(task)
     entry, step = load_step(ctx, task)
+    require_started(ctx, task, entry, step)
     if not step.wait_external:
         raise FactoryError(f"The step `{step.id}` does not wait for an external event.")
     reason = step.done_when or "An external event."
     task = state.update(ctx, tid, lambda t: state.set_status(t, "waiting_external", reason))
     events.log(ctx, tid, "waiting_started", state.step_path_str(task), reason=reason)
     return "The task now waits for the external event. Stop here. The factory sends you a message when it happens."
+
+
+def step_changed(task, closed):
+    current = state.current_entry(task)["id"]
+    return (f"The step `{closed.id}` is done. The current step is now `{current}`. "
+            f"Run `{cmd(task, 'next')}` to get its instructions.")
 
 
 def end_wait(ctx, tid, how):
@@ -463,7 +493,7 @@ def end_wait(ctx, tid, how):
     session.notify(ctx, f"Task {tid}: {step.done_when or 'the external event happened'}")
     if task["status"] == "finished":
         return
-    then = f"Run `{cmd(task, 'next')}`." if kind == "step" else text
+    then = step_changed(task, step) if kind == "step" else text
     session.deliver(ctx, tid, f"The external event happened: {happened}. {then}")
 
 
@@ -570,6 +600,7 @@ def run_command(ctx, tid):
     require_running(task)
     require_not_queued(task)
     entry, step = load_step(ctx, task)
+    require_started(ctx, task, entry, step)
     if step.type != "command":
         raise FactoryError(f"The step `{step.id}` is not a `command` step.")
     values, missing = config.resolve(ctx, step, entry.get("with"))

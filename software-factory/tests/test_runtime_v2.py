@@ -150,6 +150,7 @@ def test_goto_clears_command_result(cmd):
     r2("next"); r2("run-command"); r2("done"); r2("next")
     r2("goto", "echo", "--reason", "again")
     assert task_json(inited.fdir, "t2")["command_result"] is None
+    r2("next")
     r = r2("done", check=False)
     assert r.returncode == 1 and "Run `factory run-command` first." in r.stderr
 
