@@ -651,6 +651,12 @@ def test_launch_form_can_repeat():
         assert part in form, part
 
 
+def test_backlog_card_shows_and_passes_the_entry_id():
+    card = js_function("backlogCard")
+    assert "`${entry.id} · ${entry.title}`" in card
+    assert "inputs: { backlog_id: entry.id }" in card
+
+
 def test_backlog_form_can_repeat():
     form = js_function("openAdd")
     for part in ("repeatSwitch(", "Save schedule", "saveSchedule(", "/api/pipelines/", "Choose a pipeline"):

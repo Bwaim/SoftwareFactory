@@ -3,7 +3,7 @@ from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 
-from . import adapters, events, exclusive, fsio, repo, state
+from . import adapters, events, exclusive, fsio, launch, repo, state
 from .adapters.base import AdapterError
 from .errors import FactoryError
 
@@ -106,6 +106,15 @@ def merge_state(ctx, branch, base_name):
     return False, "not merged", False
 
 
+def other_branch_user(ctx, branch, worktree):
+    path = launch.worktree_branches(ctx).get(branch) if branch else None
+    if not path or not Path(path).exists():
+        return None
+    if worktree and Path(path).resolve() == Path(worktree).resolve():
+        return None
+    return launch.branch_in_use(ctx, branch)
+
+
 def clean_report(ctx):
     fetch_origin(ctx)
     rows = []
@@ -114,8 +123,12 @@ def clean_report(ctx):
             continue
         branch = task_branch(ctx, task)
         merged, reason, _ = merge_state(ctx, branch, task.get("base_ref") or "main")
+        selected = merged
+        if other_branch_user(ctx, branch, task.get("worktree")):
+            plan = build_plan(ctx, task)
+            reason, selected = plan["reason"], not plan["needs_confirm"]
         rows.append({"id": task["id"], "description": task["description"], "branch": branch,
-                     "merged": merged, "reason": reason, "selected": merged})
+                     "merged": merged, "reason": reason, "selected": selected})
     return rows
 
 
@@ -140,7 +153,7 @@ def folder_plan(task):
         "task_id": task["id"], "session_id": task.get("session_id"), "terminal_handle": task.get("terminal_handle"),
         "worktree": None, "branch": None, "base_ref": task.get("base_ref") or "main", "merged_into": None,
         "has_origin": False, "uncommitted": [], "unpushed": [], "squash_merged": False, "delete_branch": False,
-        "needs_confirm": False, "check_errors": [], "reason": None, "by_content": False,
+        "needs_confirm": False, "check_errors": [], "reason": None, "by_content": False, "branch_user": None,
     }
 
 
@@ -148,24 +161,30 @@ def plan_delete(ctx, tid):
     task = state.load(ctx, tid)
     if task.get("worktree") is None:
         return folder_plan(task)
+    fetch_origin(ctx)
+    return build_plan(ctx, task)
+
+
+def build_plan(ctx, task):
     worktree = task.get("worktree")
     base_name = task.get("base_ref") or "main"
-    fetch_origin(ctx)
     branch = task_branch(ctx, task)
     merged, reason, by_content = merge_state(ctx, branch, base_name)
+    branch_user = other_branch_user(ctx, branch, worktree)
     plan = {
-        "task_id": tid, "session_id": task.get("session_id"), "terminal_handle": task.get("terminal_handle"),
+        "task_id": task["id"], "session_id": task.get("session_id"), "terminal_handle": task.get("terminal_handle"),
         "worktree": worktree, "branch": branch, "base_ref": base_name, "merged_into": short_ref(base_ref(ctx, base_name)),
         "has_origin": repo.has_origin(ctx.main), "uncommitted": [], "unpushed": [],
         "squash_merged": by_content and reason == "merged (squash)", "delete_branch": False, "needs_confirm": False,
-        "check_errors": [], "reason": reason, "by_content": by_content,
+        "check_errors": [], "reason": f"branch used by {branch_user}" if branch_user else reason,
+        "by_content": by_content, "branch_user": branch_user,
     }
     errors = plan["check_errors"]
     if worktree and Path(worktree).exists():
         plan["uncommitted"] = git_lines(["status", "--porcelain"], worktree, "Cannot check uncommitted changes", errors)
     detached = bool(worktree) and Path(worktree).exists() and current_branch(worktree) is None
-    if by_content:
-        plan["delete_branch"] = bool(branch)
+    if by_content or branch_user:
+        plan["delete_branch"] = bool(branch) and not branch_user
         if detached:
             plan["unpushed"] = lost_commits(ctx, worktree, branch, base_name, errors)
     else:
@@ -186,6 +205,10 @@ def unpushed_title(plan):
     return "Commits not pushed to origin:" if plan["has_origin"] else f"Commits not in {plan['base_ref']}:"
 
 
+def kept_branch_line(plan):
+    return f"- Local branch {plan['branch']} is kept: {plan['branch_user']} uses it"
+
+
 def render_plan(plan):
     lines = [f"Delete task {plan['task_id']}:", session_line(plan)]
     if plan["worktree"]:
@@ -193,6 +216,8 @@ def render_plan(plan):
     if plan["branch"]:
         if plan["delete_branch"]:
             lines.append(f"- Local branch {plan['branch']}")
+        elif plan["branch_user"]:
+            lines.append(kept_branch_line(plan))
         else:
             lines.append(f"- Local branch {plan['branch']} is kept: it is not pushed or merged")
     lines.append("- The task folder moves to .factory/tasks/archive/")
@@ -261,7 +286,7 @@ def plan_cancel(ctx, tid):
         raise FactoryError(REFUSAL)
     base = plan_delete(ctx, tid)
     keys = ("task_id", "session_id", "terminal_handle", "worktree", "branch", "base_ref", "uncommitted",
-            "unpushed", "check_errors", "by_content", "reason")
+            "unpushed", "check_errors", "by_content", "reason", "branch_user")
     plan = {k: base[k] for k in keys}
     plan["mr_url"] = task["state"].get("mr_url")
     if plan["worktree"] is None:
@@ -278,13 +303,13 @@ def render_cancel_plan(plan):
     if plan["worktree"]:
         lines.append(f"- Worktree {plan['worktree']}")
     if plan["branch"]:
-        lines.append(f"- Local branch {plan['branch']}")
+        lines.append(kept_branch_line(plan) if plan["branch_user"] else f"- Local branch {plan['branch']}")
     lines.append("- The task folder moves to .factory/tasks/archive/")
     if plan["uncommitted"]:
         lines += ["Uncommitted changes (saved as a commit you can restore):"] + [f"  {line}" for line in plan["uncommitted"]]
     if plan["unpushed"]:
         lines += ["Lost work:"] + [f"  {line}" for line in plan["unpushed"]]
-        if plan["branch"] and plan["branch_commit"]:
+        if plan["branch"] and plan["branch_commit"] and not plan["branch_user"]:
             lines.append(f"Restore the branch with `git branch {plan['branch']} {plan['branch_commit']}`.")
         if plan["detached_commit"]:
             lines.append(detached_line(plan["detached_commit"]))
@@ -366,13 +391,14 @@ def remove_cancel(ctx, tid):
     saved = save_changes(tid, plan["worktree"]) if worktree_exists(plan) else None
     if plan["worktree"] is not None:
         remove_worktree(ctx, plan, left)
-    branch_commit = branch_head(ctx, plan["branch"])
-    if plan["branch"]:
-        delete_branch(ctx, plan["branch"], left)
+    deleted_branch = None if plan["branch_user"] else plan["branch"]
+    branch_commit = branch_head(ctx, deleted_branch)
+    if deleted_branch:
+        delete_branch(ctx, deleted_branch, left)
     state.update(ctx, tid, lambda t: state.set_status(t, "cancelled"))
     events.log(ctx, tid, "task_cancelled", None)
     archive(ctx, tid)
-    extra = {"branch": plan["branch"], "branch_commit": branch_commit, "detached_commit": detached_commit, "saved_commit": saved}
+    extra = {"branch": deleted_branch, "branch_commit": branch_commit, "detached_commit": detached_commit, "saved_commit": saved}
     return {"task_id": tid, **extra, "left": list(left)}, left, extra, restore_lines(extra)
 
 
