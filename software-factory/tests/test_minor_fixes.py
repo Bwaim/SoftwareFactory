@@ -85,7 +85,9 @@ def test_goto_and_block_refuse_finished_tasks(inited, ctx):
     write_step(inited.fdir, "two", {})
     write_pipeline(inited.fdir, {"id": "fin", "steps": ["one", "two"]})
     task_from_pipeline(inited, "fin")
-    engine.done(ctx, "t1"); engine.done(ctx, "t1")
+    for _ in range(2):
+        engine.next_step(ctx, "t1")
+        engine.done(ctx, "t1")
     assert task_json(inited.fdir, "t1")["status"] == "finished"
     with pytest.raises(FactoryError, match="finished"):
         engine.goto(ctx, "t1", "one", "again")

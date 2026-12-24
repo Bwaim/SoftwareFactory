@@ -42,6 +42,7 @@ def test_second_advance_with_same_position_refused(ctx_two_steps):
 def test_done_racing_with_skip_advances_once(ctx_two_steps, monkeypatch):
     ctx = ctx_two_steps
     start = task_json(ctx.fdir, "t1")["position"]
+    engine.next_step(ctx, "t1")
     interfere_once(monkeypatch, lambda: engine.skip(ctx, "t1"))
     with pytest.raises(FactoryError, match="changed"):
         engine.done(ctx, "t1")

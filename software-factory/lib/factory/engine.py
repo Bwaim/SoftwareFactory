@@ -21,6 +21,7 @@ EXCLUSIVE_WAIT = ("The step `{id}` needs `{name}`, now used by task `{holder}`. 
 WAITS_FOR = "The step waits for `{name}`. End your turn. The factory sends you a message when it is free."
 NOT_EXTERNAL = ("Task {id} waits for `{name}`, not for an external event. "
                 "Release it with `factory exclusive release {name} --force` if the holder is stuck.")
+NOT_STARTED = "The step `{id}` has not started. Run `factory next` and follow its instructions."
 
 
 def cmd(task, text):
@@ -84,6 +85,7 @@ def start(ctx, tid, entry, step):
     def change(t):
         t["started"] = t["position"]
         t["slash_sent"] = False
+        t["slash_pending"] = False
         pending.extend(on_start(ctx, t, entry, step))
 
     task = state.update(ctx, tid, change)
@@ -113,11 +115,14 @@ def render_step(ctx, task, entry, step, values):
 
 def type_slash(ctx, task, step, prompt):
     if step.type != "ai" or step.run_in == "subagent" or not render.is_slash(prompt):
+        if task.get("slash_pending"):
+            state.update(ctx, task["id"], lambda t: t.update(slash_pending=False))
         return None
     if task.get("slash_sent"):
         return "sent"
+    state.update(ctx, task["id"], lambda t: t.update(slash_pending=True))
     session.send_prompt(ctx, task["id"], render.split_slash(prompt)[0])
-    state.update(ctx, task["id"], lambda t: t.update(slash_sent=True))
+    state.update(ctx, task["id"], lambda t: t.update(slash_sent=True, slash_pending=False))
     return "typed"
 
 
@@ -157,6 +162,11 @@ def require_not_queued(task):
     wait = task.get("exclusive_wait")
     if wait:
         raise FactoryError(WAITS_FOR.format(name=wait["name"]))
+
+
+def require_started(task, step):
+    if task.get("started") != task["position"] or task.get("slash_pending"):
+        raise FactoryError(NOT_STARTED.format(id=step.id))
 
 
 def require_open(task):
@@ -329,6 +339,7 @@ def done(ctx, tid):
     require_running(task)
     require_not_queued(task)
     entry, step = load_step(ctx, task)
+    require_started(task, step)
     problem = output_problem(task, step)
     if problem:
         events.log(ctx, tid, "done_check_failed", state.step_path_str(task), output=problem)
@@ -441,13 +452,21 @@ def goto(ctx, tid, target, reason):
 def wait(ctx, tid):
     task = state.load(ctx, tid)
     require_running(task)
+    require_not_queued(task)
     entry, step = load_step(ctx, task)
+    require_started(task, step)
     if not step.wait_external:
         raise FactoryError(f"The step `{step.id}` does not wait for an external event.")
     reason = step.done_when or "An external event."
     task = state.update(ctx, tid, lambda t: state.set_status(t, "waiting_external", reason))
     events.log(ctx, tid, "waiting_started", state.step_path_str(task), reason=reason)
     return "The task now waits for the external event. Stop here. The factory sends you a message when it happens."
+
+
+def step_changed(task, closed):
+    current = state.current_entry(task)["id"]
+    return (f"The step `{closed.id}` is done. The current step is now `{current}`. "
+            f"Run `{cmd(task, 'next')}` to get its instructions.")
 
 
 def end_wait(ctx, tid, how):
@@ -463,7 +482,7 @@ def end_wait(ctx, tid, how):
     session.notify(ctx, f"Task {tid}: {step.done_when or 'the external event happened'}")
     if task["status"] == "finished":
         return
-    then = f"Run `{cmd(task, 'next')}`." if kind == "step" else text
+    then = step_changed(task, step) if kind == "step" else text
     session.deliver(ctx, tid, f"The external event happened: {happened}. {then}")
 
 
@@ -570,6 +589,7 @@ def run_command(ctx, tid):
     require_running(task)
     require_not_queued(task)
     entry, step = load_step(ctx, task)
+    require_started(task, step)
     if step.type != "command":
         raise FactoryError(f"The step `{step.id}` is not a `command` step.")
     values, missing = config.resolve(ctx, step, entry.get("with"))

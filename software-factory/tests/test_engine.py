@@ -83,6 +83,7 @@ def test_done_check_timeout(inited, monkeypatch):
     task_from_pipeline(inited, "slow")
     monkeypatch.setattr(engine, "DONE_CHECK_TIMEOUT", 1)
     ctx = repo.load_ctx(cwd=inited.repo)
+    engine.next_step(ctx, "t1")
     with pytest.raises(FactoryError, match="Timed out"):
         engine.done(ctx, "t1")
     assert events(inited.fdir, "t1")[-1]["type"] == "done_check_failed"

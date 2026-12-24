@@ -172,7 +172,8 @@ A step file is YAML frontmatter between two `---` lines, then the body.
 ### Outputs and `factory done`
 
 - Each output has a `type`, a `description`, and `optional: true` when the step may leave it unset.
-- `factory done` checks, in this order:
+- `factory done`, `factory wait` and `factory run-command` refuse a step that `factory next` did not start. They also refuse a slash step when `factory next` did not type its command into the session.
+- `factory done` then checks, in this order:
   1. Every output that is not optional is set.
   2. Every `file` output points to a path that exists.
   3. For a `command` step, the last `factory run-command` exited with 0.

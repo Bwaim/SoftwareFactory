@@ -89,4 +89,6 @@ def test_end_wait_adds_period_to_done_when(inited):
     run = lambda *a: inited.factory(*a, "--task", "t1")
     run("next"); run("wait"); run("external-done", "t1")
     texts = [c.get("text", "") for c in fake_calls(inited.fdir)]
-    assert texts[-1] == "The external event happened: QA is done. Run `factory next`."
+    assert texts[-1] == (
+        "The external event happened: QA is done. The step `qa` is done. "
+        "The current step is now `after-qa`. Run `factory next` to get its instructions.")
