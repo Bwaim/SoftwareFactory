@@ -461,6 +461,8 @@ Save the plan at the path printed by `factory artifact path plan.md`.</pre></div
         <li>Click a step in the pipeline to see the keys available at that point.</li>
         <li>The checks run while you edit. Warnings don't block the save, errors do.</li>
         <li>To repeat a review until it's clean, click <strong>Edit</strong> on a step and set its loop: go back to an earlier step while a key is set, at most <em>n</em> times.</li>
+        <li>To jump to another step when a key has a value, click <strong>Edit</strong> on a step and add a redirect rule. A jump back needs a maximum.</li>
+        <li>To run different steps for different values of a key, add a <code>choice</code> in the pipeline file. The editor shows it, but you edit it in the file.</li>
       </ul>
       <p class="file">.factory/pipelines/fix-and-ship.yaml</p>
       <div class="term"><pre>id: fix-and-ship
@@ -477,6 +479,12 @@ steps:
   - push
   - create-pr</pre></div>
       <p class="caption">An example. <code>run-tests</code>, <code>commit</code>, <code>push</code> and <code>create-pr</code> come from the catalog (step 3).</p>
+      <p class="caption">A choice in a pipeline file:</p>
+      <div class="term"><pre>  - choice: kind        <span class="c"># the value of this key selects one path</span>
+    paths:
+      bug: [diagnose, fix-bug]
+      docs: []          <span class="c"># go directly to the next step</span>
+    default: bug        <span class="c"># optional: the path for all other values</span></pre></div>
       <div class="term"><pre><span class="p">$ </span>factory pipeline check fix-and-ship</pre><button class="copy" data-cmd="factory pipeline check fix-and-ship">Copy</button></div>
     </li>
 

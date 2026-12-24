@@ -1,5 +1,5 @@
 from . import keys
-from .registry import CREATE_WORKTREE, normalize_entry
+from .registry import CREATE_WORKTREE, apart, places, spans
 
 LOOP_FIELDS = ("back_to", "while", "max")
 LOOP_MAX = 20
@@ -10,29 +10,25 @@ def is_set(value):
     return value is not None and str(value).strip().lower() not in EMPTY_VALUES
 
 
-def back_index(entries, i, back_to):
+def back_index(found, i, back_to):
     for j in range(i, -1, -1):
-        if entries[j].get("id") == back_to:
+        if found[j].entry.get("id") == back_to and found[j].where in ((None, None), found[i].where):
             return j
     return None
 
 
 def snapshot(reg, pipeline):
-    entries = pipeline.run_entries
-    starts, ends, position = [], [], 0
-    for entry in entries:
-        starts.append(position)
-        position += len(reg.leaves(entry["id"]))
-        ends.append(position - 1)
+    found = places(pipeline.run_entries)
+    ranges = spans(reg, found)
     out = []
-    for i, entry in enumerate(entries):
-        loop = entry.get("loop")
+    for i, place in enumerate(found):
+        loop = place.entry.get("loop")
         if not isinstance(loop, dict):
             continue
-        j = back_index(entries, i, loop.get("back_to"))
+        j = back_index(found, i, loop.get("back_to"))
         if j is None:
             continue
-        out.append({"entry": entry["id"], "back_to": loop["back_to"], "first": starts[j], "last": ends[i],
+        out.append({"entry": place.entry["id"], "back_to": loop["back_to"], "first": ranges[j][0], "last": ranges[i][1],
                     "while": loop.get("while"), "max": loop.get("max"), "jumps": 0})
     return out
 
@@ -45,22 +41,25 @@ def loop_ending_at(task, position):
     return next((loop for loop in task_loops(task) if loop["last"] == position), None)
 
 
+def counters(task):
+    return task_loops(task) + [rule for row in task.get("redirects") or [] for rule in row["rules"]]
+
+
 def reset_counts(task, target, jumping=None):
-    for loop in task_loops(task):
-        if loop is jumping:
-            continue
-        inside = jumping is not None and loop["first"] >= jumping["first"] and loop["last"] <= jumping["last"]
-        if loop["first"] > target or inside:
-            loop["jumps"] = 0
+    for counter in counters(task):
+        inside = jumping is not None and counter["first"] == target and counter["last"] < jumping["last"]
+        if counter["first"] > target or inside:
+            counter["jumps"] = 0
 
 
-def holds(loop, position):
-    return loop["first"] <= position <= loop["last"]
+def holds(task, loop, position):
+    where = lambda i: (task["steps"][i].get("choice"), task["steps"][i].get("choice_path"))
+    return loop["first"] <= position <= loop["last"] and not apart(where(position), where(loop["last"]))
 
 
 def current_loop(task):
     position = task["position"]
-    active = [loop for loop in task_loops(task) if holds(loop, position) and loop["jumps"] >= 1]
+    active = [loop for loop in task_loops(task) if holds(task, loop, position) and loop["jumps"] >= 1]
     if not active:
         return None
     loop = min(active, key=lambda l: l["last"] - l["first"])
@@ -71,43 +70,58 @@ def controlled_keys(task, step):
     outputs = keys.outputs_of(step)
     found = []
     for loop in task_loops(task):
-        if holds(loop, task["position"]) and loop["while"] in outputs and loop["while"] not in found:
+        if holds(task, loop, task["position"]) and loop["while"] in outputs and loop["while"] not in found:
             found.append(loop["while"])
     return found
 
 
-def loop_range(entries, i):
-    loop = entries[i].get("loop")
+def loop_range(found, i):
+    loop = found[i].entry.get("loop")
     if not isinstance(loop, dict) or not isinstance(loop.get("back_to"), str) or loop["back_to"] == CREATE_WORKTREE:
         return None
-    j = back_index(entries, i, loop["back_to"])
+    j = back_index(found, i, loop["back_to"])
     return None if j is None else (j, i)
 
 
-def keys_in_ranges(reg, entries):
-    found = {i: set() for i in range(len(entries))}
-    for i in range(len(entries)):
-        span = loop_range(entries, i)
-        if span is None:
-            continue
-        names = {name for entry in entries[span[0]:i + 1] for leaf in keys.entry_leaves(reg, entry) for name in keys.outputs_of(leaf)}
-        for k in range(span[0], i + 1):
-            found[k] |= names
-    return found
+def redirect_ranges(found, i):
+    rules = found[i].entry.get("redirect")
+    targets = [rule.get("to") for rule in rules if isinstance(rule, dict)] if isinstance(rules, list) else []
+    return [(j, i) for j in range(i + 1) for to in targets
+            if to is not None and to in (found[j].entry.get("id"), found[j].entry.get("name"))]
 
 
-def range_outputs(reg, entries, j, i, key):
-    found = []
-    for entry in entries[j:i + 1]:
-        for leaf in keys.entry_leaves(reg, entry):
+def in_range(found, j, i):
+    return [k for k in range(j, i + 1) if not apart(found[k].where, found[i].where)]
+
+
+def keys_in_ranges(reg, found):
+    names_at = {i: set() for i in range(len(found))}
+    for i in range(len(found)):
+        span = loop_range(found, i)
+        for j, _ in ([span] if span else []) + redirect_ranges(found, i):
+            inside = in_range(found, j, i)
+            names = {name for k in inside for leaf in keys.entry_leaves(reg, found[k].entry) for name in keys.outputs_of(leaf)}
+            for k in inside:
+                names_at[k] |= names
+    return names_at
+
+
+def range_outputs(reg, found, j, i, key):
+    outputs = []
+    for k in in_range(found, j, i):
+        for leaf in keys.entry_leaves(reg, found[k].entry):
             out = keys.outputs_of(leaf).get(key)
             if out:
-                found.append(out)
-    return found
+                outputs.append(out)
+    return outputs
 
 
-def check_one(reg, entries, i, problems, ranges):
-    entry = entries[i]
+def in_another_path(found, i, back_to):
+    return any(place.entry.get("id") == back_to for place in found[:i])
+
+
+def check_one(reg, found, i, problems, ranges):
+    entry = found[i].entry
     sid = entry.get("id")
     if sid not in reg.steps:
         return
@@ -121,10 +135,12 @@ def check_one(reg, entries, i, problems, ranges):
         if name not in LOOP_FIELDS:
             error(f"Step `{sid}`: `loop` has an unknown field `{name}`.")
     back_to = loop.get("back_to")
-    j = back_index(entries, i, back_to) if isinstance(back_to, str) else None
+    j = back_index(found, i, back_to) if isinstance(back_to, str) else None
     if back_to == CREATE_WORKTREE:
         error(f"Step `{sid}`: `loop.back_to` cannot be `create-worktree`. It cannot run again.")
         j = None
+    elif j is None and in_another_path(found, i, back_to):
+        error(f"Step `{sid}`: `loop.back_to` is in another path. Use a step of the main list or of the same path.")
     elif j is None:
         error(f"Step `{sid}`: `loop.back_to` must be this step or an earlier step of the pipeline.")
     limit = loop.get("max")
@@ -136,12 +152,12 @@ def check_one(reg, entries, i, problems, ranges):
     if j is not None:
         ranges.append((j, i, sid))
         if keys.is_key(key):
-            outputs = range_outputs(reg, entries, j, i, key)
+            outputs = range_outputs(reg, found, j, i, key)
             if not outputs:
                 warning(f"Step `{sid}`: no step inside the loop outputs `{key}`. The loop never ends early.")
             elif all(out["optional"] for out in outputs):
                 warning(f"Step `{sid}`: `{key}` is optional in every step that outputs it inside the loop.")
-    if i == len(entries) - 1:
+    if all(apart(found[i].where, place.where) for place in found[i + 1:]):
         warning(f"Step `{sid}`: the loop is on the last step. At the limit, the task finishes without asking the user. "
                 "Add a step after it, for example `user-validation`.")
 
@@ -154,13 +170,13 @@ def overlaps(a, b):
 
 
 def check(reg, data):
-    entries = [normalize_entry(e) for e in data.get("steps") or []]
+    found = places(keys.pipeline_entries(data))
     problems, ranges = [], []
-    for i, entry in enumerate(entries):
-        if "loop" in entry:
-            check_one(reg, entries, i, problems, ranges)
+    for i, place in enumerate(found):
+        if "loop" in place.entry:
+            check_one(reg, found, i, problems, ranges)
     for a in range(len(ranges)):
         for b in range(a + 1, len(ranges)):
-            if overlaps(ranges[a], ranges[b]):
+            if overlaps(ranges[a], ranges[b]) and not apart(found[ranges[a][1]].where, found[ranges[b][1]].where):
                 problems.append(("error", f"The loops of `{ranges[a][2]}` and `{ranges[b][2]}` overlap. One loop must be inside the other."))
     return problems

@@ -334,6 +334,8 @@ body.resizing iframe, body.resizing .xterm { pointer-events: none; }
 /* A current step without a status tone (paused, waiting on something outside) keeps the palette's highlight; red, amber and green mean a status. */
 .steps .current .mark { border-color: var(--brand-pink); background: var(--brand-pink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand-pink) 25%, transparent); }
 .steps .done .sname { color: var(--muted); }
+.steps .skipped .mark { background: var(--raised); }
+.steps .skipped .sname { color: var(--muted); text-decoration: line-through; }
 .steps .current .sname { font-weight: 700; }
 .steps .sname { overflow-wrap: anywhere; }
 .steps .parent { color: var(--muted); }
@@ -1985,11 +1987,12 @@ const EVENT_LABELS = {
   exclusive_wait: "Waiting for a shared resource", exclusive_start: "Started with a shared resource",
   exclusive_released: "Released a shared resource", exclusive_forced: "Shared resource released by force",
   terminal_attached: "Opened the live terminal", step_skipped: "Step skipped",
+  choice_taken: "Path taken", redirected: "Redirected",
 };
 const EVENT_TONES = {
   step_done: "ok", task_finished: "ok", approved: "ok", task_unblocked: "ok", task_resumed: "ok",
   task_blocked: "bad", done_check_failed: "bad", prompt_failed: "bad", hook_failed: "bad", rename_failed: "bad", loop_limit: "bad", task_cancelled: "bad", attention: "bad",
-  waiting_started: "wait", step_skipped: "wait", changes_requested: "wait", task_paused: "wait", loop_back: "wait", approval_requested: "wait", exclusive_wait: "wait",
+  waiting_started: "wait", step_skipped: "wait", changes_requested: "wait", task_paused: "wait", loop_back: "wait", redirected: "wait", approval_requested: "wait", exclusive_wait: "wait",
   exclusive_forced: "bad",
 };
 const EXTRA_MAX = 300;
@@ -2157,8 +2160,8 @@ function stepsSection(d) {
     if (s.state === "current") name.append(el("span", { class: "now" }, "now" + loopText(d.data.row)));
     list.append(el("li", { class: s.state + (s.state === "current" && tone ? " st-" + tone : "") }, el("span", { class: "mark", "aria-hidden": "true" }), el("span", { class: "visually-hidden" }, s.state + ": "), name));
   }
-  const done = d.data.steps.filter((s) => s.state === "done").length;
-  return el("section", {}, el("h3", {}, "Pipeline", el("span", { class: "muted" }, `${done} of ${d.data.steps.length} steps done`)), list);
+  const count = (name) => d.data.steps.filter((s) => s.state === name).length;
+  return el("section", {}, el("h3", {}, "Pipeline", el("span", { class: "muted" }, `${count("done")} of ${d.data.steps.length - count("skipped")} steps done`)), list);
 }
 function durationText(ms) {
   const s = Math.round(ms / 1000);

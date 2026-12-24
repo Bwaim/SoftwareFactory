@@ -4,7 +4,7 @@ from pathlib import Path
 
 from . import hidden, library, repo, state
 from .errors import FactoryError
-from .registry import Registry, all_pipeline_files, normalize_entry
+from .registry import Registry, all_pipeline_files, step_entries
 
 LEVELS = ("local", "generic")
 BUILTIN_REFUSAL = "Built-in steps cannot be deleted. Hide the step instead: `factory step hide {id}`."
@@ -68,8 +68,7 @@ def script_files(reg, target):
 
 
 def entry_ids(data):
-    steps = data.get("steps") if isinstance(data, dict) else None
-    return [normalize_entry(e).get("id") for e in steps or [] if isinstance(e, (str, dict))]
+    return [e.get("id") for e in step_entries(data)]
 
 
 def find_users(ctx, reg, sid, target):

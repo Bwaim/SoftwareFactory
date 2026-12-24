@@ -10,7 +10,7 @@ from serverutil import info, request
 
 LOOP = {"back_to": "write", "while": "findings", "max": 2}
 EDITOR = SF / "lib" / "factory" / "web" / "editor.html"
-ROUND_TRIP = ["emptyModel", "isMap", "loopOf", "loopData", "entryOf", "modelOf", "parseValue", "dataOf"]
+ROUND_TRIP = ["emptyModel", "isMap", "loopOf", "loopData", "redirectOf", "redirectData", "entryOf", "modelOf", "parseValue", "dataOf"]
 
 
 @pytest.fixture

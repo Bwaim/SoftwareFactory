@@ -2,7 +2,7 @@ from pathlib import Path
 
 from . import adapters, board, config, events, fsio, hidden, init, repo, state
 from .errors import DetailedError, FactoryError
-from .registry import CREATE_WORKTREE, level_roots, parse_step_text
+from .registry import CREATE_WORKTREE, level_roots, parse_step_text, step_entries
 
 TERMINALS = ("herdr", "warp", "iterm")
 WORKTREE_STEP = CREATE_WORKTREE
@@ -43,8 +43,7 @@ def column_names(manifest):
 def pipeline_columns(data):
     if not isinstance(data, dict):
         return []
-    entries = data.get("steps") if isinstance(data.get("steps"), list) else []
-    return [data.get("start_column")] + [e.get("column") for e in entries if isinstance(e, dict)]
+    return [data.get("start_column")] + [e.get("column") for e in step_entries(data)]
 
 
 def step_columns(path):

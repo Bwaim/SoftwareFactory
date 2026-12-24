@@ -101,6 +101,7 @@ pre { white-space: pre-wrap; border: 1px solid var(--panel-line); border-radius:
 .link { color: var(--link); cursor: pointer; font-weight: 600; text-decoration: none; }
 .link:hover { color: var(--link-hover); text-decoration: underline; }
 .loop { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--wait-bg); }
+.path { margin-top: 6px; overflow-wrap: anywhere; }
 .loop > .muted:first-child { color: var(--wait-fg); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
 .start { max-width: 720px; margin: 32px auto; padding: 24px; background: var(--column); border-radius: 16px; }
 .start h3 { font-size: 22px; }
@@ -240,9 +241,18 @@ function loopData(l) {
   if (!l.edited) return l.raw;
   return { ...(isMap(l.raw) ? l.raw : {}), back_to: l.back_to, while: l.while, max: l.max };
 }
+function redirectOf(raw) {
+  if (raw === undefined) return null;
+  return { raw, edited: false, rules: Array.isArray(raw) ? raw.map((r) => (isMap(r) ? { ...r } : {})) : [] };
+}
+function redirectData(r) {
+  if (!r.edited) return r.raw;
+  return r.rules.length ? r.rules : undefined;
+}
 function entryOf(raw) {
   const e = typeof raw === "string" ? { id: raw } : raw || {};
-  return { id: e.id || "", model: e.model || "", effort: e.effort || "", column: e.column || "",
+  if ("choice" in e || "paths" in e) return { id: "", choice: e };
+  return { id: e.id || "", name: e.name || "", redirect: redirectOf(e.redirect), model: e.model || "", effort: e.effort || "", column: e.column || "",
     with: Object.entries(e.with || {}).map(([key, value]) => ({ key, value: typeof value === "string" ? value : JSON.stringify(value) })),
     loop: loopOf(e.loop), open: false };
 }
@@ -265,10 +275,13 @@ function dataOf(m) {
   if (typeof m.worktree === "boolean") data.worktree = m.worktree;
   for (const r of m.inputs) if (r.key) data.inputs[r.key] = { type: r.type, description: r.description };
   for (const s of m.steps) {
+    if (s.choice) { data.steps.push(s.choice); continue; }
     const w = {};
     for (const r of s.with) if (r.key) w[r.key] = parseValue(r.value);
     const entry = { id: s.id, with: w, model: s.model, effort: s.effort, column: s.column };
+    if (s.name) entry.name = s.name;
     if (s.loop) entry.loop = loopData(s.loop);
+    if (s.redirect) entry.redirect = redirectData(s.redirect);
     data.steps.push(entry);
   }
   return data;
@@ -343,6 +356,7 @@ function loopMarkText(s) {
 function backToChoices(i, backTo) {
   const choices = [];
   state.model.steps.slice(0, i + 1).forEach((e, j) => {
+    if (e.choice) return;
     if (nearestIndex(i, e.id) === j) choices.push([String(j), `${j + 1}. ${e.id}`]);
   });
   if (backTo !== null && nearestIndex(i, backTo) < 0) choices.push(["missing", `${backTo || "?"} (not found)`]);
@@ -389,19 +403,94 @@ function loopBlock(s, i, tag) {
   box.append(field("while", whileInput), keyList, field("max", maxInput));
   return box;
 }
+function redirectMarkText(s) {
+  return s.redirect ? `⇢ ${s.redirect.rules.map((r) => r.to || "?").join(", ") || "?"}` : "";
+}
+function redirectMark(s) {
+  const tag = el("span", { class: "tag" }, redirectMarkText(s));
+  if (!s.redirect) tag.style.display = "none";
+  return tag;
+}
+function targetNames() {
+  const ids = state.model.steps.filter((e) => !e.choice).map((e) => e.name || e.id);
+  return ids.filter((id) => ids.indexOf(id) === ids.lastIndexOf(id));
+}
+function ruleRow(s, rule, number, listId, tag) {
+  const edit = (name, value) => {
+    if (value === "") delete rule[name]; else rule[name] = value;
+    s.redirect.edited = true;
+    tag.textContent = redirectMarkText(s);
+    changed();
+  };
+  const input = (name, list) => {
+    const node = textInput(rule[name] === undefined ? "" : String(rule[name]), (v) => edit(name, v));
+    if (list) node.setAttribute("list", list);
+    return node;
+  };
+  const max = el("input", { type: "number", min: "1", max: String(LOOP_MAX_LIMIT) });
+  max.value = rule.max === undefined ? "" : String(rule.max);
+  max.addEventListener("input", () => edit("max", max.value.trim() === "" ? "" : Number(max.value)));
+  const remove = () => {
+    s.redirect.rules.splice(number, 1);
+    s.redirect.edited = true;
+    if (!s.redirect.rules.length) s.redirect = null;
+    renderPipeline();
+    changed();
+  };
+  return el("div", { class: "path" }, el("div", { class: "muted" }, `rule ${number + 1}`),
+    field("when", input("when", `${listId}-keys`)), field("is", input("is")), field("to", input("to", `${listId}-targets`)),
+    field("max", max), el("button", { type: "button", onclick: remove }, "Remove rule"));
+}
+function redirectBlock(s, i, tag) {
+  const listId = `redirect-${i}`;
+  const keyList = el("datalist", { id: `${listId}-keys` });
+  const targetList = el("datalist", { id: `${listId}-targets` });
+  for (const name of targetNames()) targetList.append(el("option", { value: name }));
+  const box = el("div", { class: "loop" }, el("div", { class: "muted" }, "redirect"), keyList, targetList);
+  if (s.redirect) {
+    guard(async () => { for (const r of await keysAt(i + 2)) keyList.append(el("option", { value: r.name })); })();
+    s.redirect.rules.forEach((rule, n) => box.append(ruleRow(s, rule, n, listId, tag)));
+  }
+  const add = () => {
+    s.redirect = s.redirect || redirectOf([]);
+    s.redirect.rules.push({ when: "", is: "", to: "" });
+    s.redirect.edited = true;
+    renderPipeline();
+    changed();
+  };
+  box.append(el("button", { type: "button", onclick: add }, "Add rule"));
+  return box;
+}
+function pathText(steps) {
+  if (!Array.isArray(steps)) return "(not valid)";
+  return steps.map((e) => (isMap(e) ? e.name ? `${e.id} (${e.name})` : e.id : e)).join(" → ") || "(no step)";
+}
+function choiceRow(s, i) {
+  const paths = isMap(s.choice.paths) ? s.choice.paths : {};
+  const card = el("div", { class: "card", "data-row": "1" }, el("div", { class: "head" },
+    el("span", { class: "muted" }, String(i + 1)), el("span", { class: "grow" }, `Choice on ${s.choice.choice || "?"}`),
+    el("span", { class: "tag" }, "read-only")));
+  for (const [name, steps] of Object.entries(paths)) {
+    card.append(el("div", { class: "path" }, el("strong", {}, name), s.choice.default === name ? " (default)" : "", ": ", pathText(steps)));
+  }
+  card.append(el("div", { class: "muted" }, "Edit a choice in the pipeline file."));
+  return card;
+}
 function renderPipeline() {
   const box = clear(byId("pipeline"));
   if (!state.model.steps.length) box.append(el("div", { class: "muted" }, "Drag steps here."));
-  state.model.steps.forEach((s, i) => box.append(pipelineRow(s, i)));
+  state.model.steps.forEach((s, i) => box.append(s.choice ? choiceRow(s, i) : pipelineRow(s, i)));
 }
 function pipelineRow(s, i) {
   const info = state.steps.find((x) => x.id === s.id);
   const loopTag = loopMark(s);
+  const redirectTag = redirectMark(s);
   const mark = info && info.hidden ? el("span", { class: "tag" }, "hidden") : "";
   const head = el("div", { class: "head", draggable: "true" },
     el("span", { class: "muted" }, String(i + 1)),
     el("span", { class: "link grow", onclick: guard(() => showDetail(s.id, i + 1)) }, s.id),
     loopTag,
+    redirectTag,
     mark,
     el("button", { type: "button", onclick: () => { s.open = !s.open; renderPipeline(); } }, s.open ? "Close" : "Edit"),
     el("button", { type: "button", class: "danger", onclick: () => { state.model.steps.splice(i, 1); renderPipeline(); changed(); } }, "Remove"));
@@ -409,12 +498,14 @@ function pipelineRow(s, i) {
   const card = el("div", { class: "card", "data-row": "1" }, head);
   if (s.open) {
     card.append(
+      field("name", textInput(s.name, (v) => { s.name = v; changed(); }, "optional, for redirects and factory goto")),
       el("div", { class: "muted" }, "with"),
       pairRows(s.with, "key", "value", "key", "value"),
       field("model", textInput(s.model, (v) => { s.model = v; changed(); })),
       field("effort", textInput(s.effort, (v) => { s.effort = v; changed(); })),
       field("column", selectInput(["", ...state.columns], s.column, (v) => { s.column = v; changed(); })),
-      loopBlock(s, i, loopTag));
+      loopBlock(s, i, loopTag),
+      redirectBlock(s, i, redirectTag));
   }
   return card;
 }

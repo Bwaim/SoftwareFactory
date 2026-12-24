@@ -164,7 +164,7 @@ A step file is YAML frontmatter between two `---` lines, then the body.
 
 - `exclusive: <name>` marks a step that uses a resource shared by all tasks, like an emulator. Only one task at a time runs a step with this name. Steps with the same name share the resource.
 - The first task takes the resource when its step starts. Other tasks wait in a queue. `factory next` tells them to end their turn. The factory starts them when the resource is free.
-- A task keeps the resource until it leaves the step, or until it is released. It leaves the step on `factory done`, `factory skip`, `factory goto`, a loop jump, the end of the pipeline and `factory delete`. If the next current step has the same exclusive name, the task keeps the resource. It also keeps it while it is paused.
+- A task keeps the resource until it leaves the step, or until it is released. It leaves the step on `factory done`, `factory skip`, `factory goto`, a loop jump, a redirect, the end of the pipeline and `factory delete`. If the next current step has the same exclusive name, the task keeps the resource. It also keeps it while it is paused.
 - Before a long wait for the user, the session frees it with `factory exclusive release <name>`. It takes it again with `factory exclusive acquire <name>`. The step footer says so.
 - A stuck holder can be freed with `factory exclusive release <name> --force`.
 - The name is per repository. Use it only for a resource that cannot be shared.
@@ -210,6 +210,9 @@ A step file is YAML frontmatter between two `---` lines, then the body.
   - `model` and `effort`: for a step that runs in a subagent,
   - `column`: the board column when this entry starts.
   - `loop`: repeat a range of steps while a key is set. See Loops.
+  - `name`: another name for this entry, unique in the pipeline. It cannot be the id of a step. `redirect` and `factory goto` accept it.
+  - `redirect`: jump to another step when a key has a value. See Redirects.
+  - An entry can also be a choice between paths. See Choices.
 - `claude`: `model` and `effort` of the task session.
 - `start_column`: the board column of a new task.
 - `create-worktree`: the factory adds the built-in step `create-worktree` as the first step. List it only to set its `with` values, and then only as the first step.
@@ -252,6 +255,63 @@ steps:
 - In a `command` step, the command sets the key itself, also to `none`.
 - Inside the range, a step can use a key that a later step of the range outputs. It is `(not set)` in the first round.
 - `factory pipeline check` refuses a bad `loop` and two loops that overlap without one being inside the other. It warns when no step in the range outputs the key, when the key is optional in every step that outputs it, and when the loop is on the last entry.
+
+### Choices
+
+A choice selects one path from the value of a task key. The other paths do not run.
+
+```yaml
+steps:
+  - triage
+  - choice: kind
+    paths:
+      bug: [diagnose, fix-bug]
+      feature: [write-spec, implement]
+      docs: []
+    default: feature
+  - open-pr
+```
+
+- `choice`: a task key name. `paths`: a map of path names to lists of entries. `default`: optional, the path for all other values and for a key that is not set.
+- All paths join at the next entry after the choice. An empty path goes there directly.
+- A path entry has the same fields as a pipeline entry, with `loop` and `redirect`. A path cannot contain another choice.
+- The factory compares text, and case matters. Put a path name such as `yes`, `no`, `true` or `1` in quotes.
+- A step before the choice must output the key. List the allowed values in its prompt. A `command` step can set the key too.
+- If the value has no path and there is no `default`, `factory done` and `factory skip` refuse to leave the step before the choice. They show the allowed values. The session sets the key, then runs the command again.
+- If an external wait ends without a valid value, the task stays on the step and is blocked.
+- If the choice is the first entry, its key must be an input of the pipeline. The launch fails if the value has no path.
+- The factory reads the key again each time the task reaches the choice. So a loop or a redirect to a step before the choice can change the path.
+- After the choice, a key that only one path outputs is `(not set)` when the task took another path.
+
+### Redirects
+
+A redirect jumps to another step, before or after the current step, when a key has a value.
+
+```yaml
+steps:
+  - write-spec
+  - id: review
+    name: final-review
+    redirect:
+      - when: verdict
+        is: rewrite
+        to: write-spec
+        max: 3
+      - when: verdict
+        is: trivial
+        to: open-pr
+  - user-validation
+  - open-pr
+```
+
+- Use `loop` to repeat steps while a key is set. Use `redirect` to jump on a specific value, or to jump forward. One entry cannot have both.
+- `when`: a task key name. `is`: the value, as text. Put a value such as `yes` or `1` in quotes.
+- `to`: a step id or a `name`. The target is in the main list or in the same path, never in another path. If an id matches several entries, give a `name` to the target.
+- `max`: an integer from 1 to 20. A jump back needs it. At the limit, the task moves to the next step and is blocked, as with a loop. So put a step after the redirect.
+- When `factory done` succeeds on the last step of the entry, the first rule that matches wins. If no rule matches, the task goes to the next step. A skipped step never redirects.
+- The factory makes the jump. The session never runs `factory goto` for a redirect.
+- Task keys keep their values, so the step must set the `when` key in each round. Say this in the step prompt.
+- `factory pipeline check` warns when a redirect passes over a step with `required: true`.
 
 ## Examples
 

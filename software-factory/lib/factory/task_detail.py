@@ -1,15 +1,18 @@
-from . import board, events, state
+from . import board, events, routes, state
 
 EVENT_LIMIT = 200
 
 
 def step_rows(task):
-    """Every step of the task's pipeline with done, current or todo, from the position in task.json."""
+    """Every step of the task's pipeline with done, skipped, current or todo, from task.json."""
     pos = task["position"]
     finished = task["status"] == "finished"
+    skipped = routes.skipped(task)
     rows = []
     for i, entry in enumerate(task["steps"]):
-        if i < pos or finished:
+        if i in skipped:
+            where = "skipped"
+        elif i < pos or finished:
             where = "done"
         elif i == pos:
             where = "current"

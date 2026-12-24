@@ -5,7 +5,7 @@ import sys
 from contextlib import ExitStack
 from pathlib import Path
 
-from . import config, events, exclusive, fsio, keys, loops, render, repo, session, state
+from . import config, events, exclusive, fsio, keys, loops, render, repo, routes, session, state
 from .errors import FactoryError
 from .registry import CREATE_WORKTREE, Registry
 
@@ -21,6 +21,7 @@ EXCLUSIVE_WAIT = ("The step `{id}` needs `{name}`, now used by task `{holder}`. 
 WAITS_FOR = "The step waits for `{name}`. End your turn. The factory sends you a message when it is free."
 NOT_EXTERNAL = ("Task {id} waits for `{name}`, not for an external event. "
                 "Release it with `factory exclusive release {name} --force` if the holder is stuck.")
+SET_CHOICE = "Set the value with `factory state set {key} <value>`."
 NOT_STARTED = "The step `{id}` has not started. Run `factory next` and follow its instructions."
 
 
@@ -280,7 +281,9 @@ def clear_step(t):
 
 
 def forward(t, reason=None):
-    t["position"] += 1
+    position, taken = routes.after(t, key_values(t))
+    routes.take(t, taken)
+    t["position"] = position
     clear_step(t)
     if t["position"] >= len(t["steps"]):
         state.set_status(t, "finished")
@@ -289,9 +292,10 @@ def forward(t, reason=None):
         state.set_status(t, "blocked", reason)
     elif t["status"] != "active":
         state.set_status(t, "active")
+    return taken
 
 
-def move(ctx, tid, event_type, position, statuses, first_event, decide=None, require=None):
+def move(ctx, tid, event_type, position, statuses, first_event, decide=None, require=None, stay_without_path=False):
     info = {}
 
     def change(t):
@@ -299,20 +303,35 @@ def move(ctx, tid, event_type, position, statuses, first_event, decide=None, req
         if require:
             require(t)
         info.clear()
-        info.update(kind="step", column=t["column"], path=state.step_path_str(t))
-        if first_event:
-            first_event()
-        if t["status"] == "blocked":
-            events.log(ctx, tid, "task_unblocked", info["path"], reason=event_type)
-        events.log(ctx, tid, event_type, info["path"])
+        info.update(kind="step", column=t["column"], path=state.step_path_str(t), taken=[])
+        was_blocked = t["status"] == "blocked"
         if decide:
             decide(t, info)
-        if info["kind"] != "loop":
-            forward(t, info.get("reason"))
+        if info["kind"] not in ("loop", "redirect"):
+            try:
+                info["taken"] = forward(t, info.get("reason"))
+            except routes.NoPath as e:
+                if not stay_without_path:
+                    raise FactoryError(f"The task cannot leave this step. {e} {SET_CHOICE.format(key=e.key)}")
+                info.update(kind="no_path", reason=str(e), key=e.key)
+                state.set_status(t, "blocked", str(e))
+        if first_event:
+            first_event()
+        if info["kind"] == "no_path":
+            return
+        if was_blocked:
+            events.log(ctx, tid, "task_unblocked", info["path"], reason=event_type)
+        events.log(ctx, tid, event_type, info["path"])
 
     task = state.update(ctx, tid, change)
+    log_choices(ctx, tid, info["path"], info["taken"])
     exclusive.sync(ctx, tid)
     return task, info
+
+
+def log_choices(ctx, tid, path, taken):
+    for item in taken:
+        events.log(ctx, tid, "choice_taken", path, key=item["key"], value=item["value"], path=item["path"])
 
 
 def log_finished(ctx, tid, info):
@@ -327,11 +346,6 @@ def stepped(ctx, tid, task, info):
     log_finished(ctx, tid, info)
     session.notify(ctx, f"Task {tid} is finished.")
     return "The pipeline is finished. Tell the user that the task is finished."
-
-
-def advance(ctx, tid, event_type, position, statuses=ADVANCE_STATUSES, first_event=None):
-    task, info = move(ctx, tid, event_type, position, statuses, first_event)
-    return stepped(ctx, tid, task, info)
 
 
 def done(ctx, tid):
@@ -355,26 +369,73 @@ def done(ctx, tid):
     return settle(ctx, tid, task["position"], require=lambda t: require_started(t, step))[1]
 
 
-def settle(ctx, tid, position, statuses=ADVANCE_STATUSES, first_event=None, require=None):
-    task, info = move(ctx, tid, "step_done", position, statuses, first_event, decide_loop, require=require)
+def settle(ctx, tid, position, statuses=ADVANCE_STATUSES, first_event=None, require=None, stay_without_path=False):
+    task, info = move(ctx, tid, "step_done", position, statuses, first_event, decide_jump, require, stay_without_path)
+    if info["kind"] == "no_path":
+        return "no_path", stayed(ctx, tid, task, info)
     if info["kind"] == "loop":
         return "loop", looped(ctx, tid, task, info)
+    if info["kind"] == "redirect":
+        return "redirect", redirected(ctx, tid, task, info)
     if info["kind"] == "limit":
         return "limit", limit_reached(ctx, tid, task, info)
     return "step", stepped(ctx, tid, task, info)
+
+
+def stayed(ctx, tid, task, info):
+    events.log(ctx, tid, "task_blocked", info["path"], reason=info["reason"])
+    return (f"{info['reason']} The task is blocked. Ask the user which value to use. {SET_CHOICE.format(key=info['key'])} "
+            f"Then run `{cmd(task, 'unblock')}` and `{cmd(task, 'done')}`.")
+
+
+def decide_jump(t, info):
+    decide_loop(t, info)
+    if info["kind"] == "step":
+        decide_redirect(t, info)
+
+
+def decide_redirect(t, info):
+    row, rule = routes.matching_rule(t, key_values(t))
+    if rule is None:
+        return
+    info.update(entry=row["entry"], key=rule["when"], value=rule["is"], max=rule["max"],
+                target=state.step_path_str(t, rule["target"]), index=rule["target"])
+    if rule["max"] is not None and rule["jumps"] >= rule["max"]:
+        still = f"`{rule['when']}` is still `{rule['is']}`"
+        info.update(kind="limit", limit="redirect", still=still, reason=f"Redirect limit reached on `{row['entry']}`: {still}")
+        return
+    rule["jumps"] += 1
+    routes.jump(t, rule["target"], t["position"] + 1, rule)
+    clear_step(t)
+    state.set_status(t, "active")
+    info.update(kind="redirect", n=rule["jumps"])
+
+
+def redirected(ctx, tid, task, info):
+    events.log(ctx, tid, "redirected", info["path"], entry=info["entry"], key=info["key"], value=info["value"],
+               to=info["target"], round=info["n"] if info["max"] else None, max=info["max"])
+    count = f" (jump {info['n']} of {info['max']})" if info["max"] else ""
+    return f"Redirect: `{info['key']}` is `{info['value']}`. The task goes to `{info['target']}`{count}. Run `{cmd(task, 'next')}`."
+
+
+def target_name(task, index):
+    path = task["steps"][index]["path"]
+    same = [step for step in task["steps"] if step["path"] == path]
+    return state.step_path_str(task, index) if len(same) == 1 else str(index + 1)
 
 
 def decide_loop(t, info):
     loop = loops.loop_ending_at(t, t["position"])
     if loop is None or not loops.is_set((t.get("state") or {}).get(loop["while"])):
         return
-    info.update(entry=loop["entry"], key=loop["while"], max=loop["max"], target=state.step_path_str(t, loop["first"]))
+    info.update(entry=loop["entry"], key=loop["while"], max=loop["max"],
+                target=state.step_path_str(t, loop["first"]), index=loop["first"])
     if loop["jumps"] >= loop["max"]:
-        info.update(kind="limit", reason=f"Loop limit reached on `{loop['entry']}`: `{loop['while']}` is still set")
+        still = f"`{loop['while']}` is still set"
+        info.update(kind="limit", limit="loop", still=still, reason=f"Loop limit reached on `{loop['entry']}`: {still}")
         return
     loop["jumps"] += 1
-    loops.reset_counts(t, loop["first"], loop)
-    t["position"] = loop["first"]
+    routes.jump(t, loop["first"], t["position"] + 1, loop)
     clear_step(t)
     state.set_status(t, "active")
     info.update(kind="loop", n=loop["jumps"])
@@ -389,12 +450,13 @@ def limit_reached(ctx, tid, task, info):
     events.log(ctx, tid, "loop_limit", info["path"], entry=info["entry"], key=info["key"])
     if task["status"] == "finished":
         log_finished(ctx, tid, info)
-        session.notify(ctx, f"Task {tid} finished, but the loop limit was reached on `{info['entry']}`: `{info['key']}` is still set.")
-        return f"The pipeline is finished, but the loop limit was reached on `{info['entry']}`: `{info['key']}` is still set. Tell the user."
+        reached = f"the {info['limit']} limit was reached on `{info['entry']}`: {info['still']}."
+        session.notify(ctx, f"Task {tid} finished, but {reached}")
+        return f"The pipeline is finished, but {reached} Tell the user."
     events.log(ctx, tid, "task_blocked", state.step_path_str(task), reason=info["reason"])
     session.notify(ctx, f"Task {tid} is blocked: {info['reason']}")
     return (f"{info['reason']}. The task is blocked. Ask the user what to do. When the user says to go on, run `{cmd(task, 'unblock')}`. "
-            f"For one more round, after the user approves, run `factory goto \"{info['target']}\" --reason \"<why>\"`.")
+            f"For one more round, after the user approves, run `factory goto \"{target_name(task, info['index'])}\" --reason \"<why>\"`.")
 
 
 def skip(ctx, tid):
@@ -403,39 +465,69 @@ def skip(ctx, tid):
     entry, step = load_step(ctx, task)
     if step.required:
         raise FactoryError(f"The step `{step.id}` is required. It cannot be skipped.")
-    return advance(ctx, tid, "step_skipped", task["position"])
+    task, info = move(ctx, tid, "step_skipped", task["position"], ADVANCE_STATUSES, None, lambda t, info: routes.mark_skipped(t))
+    return stepped(ctx, tid, task, info)
+
+
+def step_place(task, index):
+    step = task["steps"][index]
+    line = f"- {index + 1}: `{state.step_path_str(task, index)}`"
+    if step.get("choice") is None:
+        return line
+    return f"{line}, in the path `{step['choice_path']}` of the choice on `{task['choices'][step['choice']]['key']}`"
 
 
 def find_target(task, target):
+    steps = task["steps"]
     parts = [p.strip() for p in target.split(">") if p.strip()]
 
-    def matches(i):
-        path = task["steps"][i]["path"]
-        return path == parts or (len(parts) == 1 and path[-1] == parts[0])
+    def matches(step):
+        path = step["path"]
+        return path == parts or (len(parts) == 1 and parts[0] in (path[-1], step.get("name")))
 
-    if parts and parts[-1] == CREATE_WORKTREE:
+    if len(parts) == 1 and parts[0].isdecimal():
+        found = [int(parts[0]) - 1]
+        if not 0 <= found[0] < len(steps):
+            raise FactoryError(f"The position must be between 1 and {len(steps)}.")
+    else:
+        found = [i for i, step in enumerate(steps) if matches(step)]
+    if not found:
+        raise FactoryError(f"This task has no step `{target}`.")
+    if len(found) > 1:
+        raise FactoryError(f"`{target}` matches {len(found)} steps. Run `factory goto` with the position of one of them:\n"
+                           + "\n".join(step_place(task, i) for i in found))
+    if steps[found[0]]["id"] == CREATE_WORKTREE:
         raise FactoryError("`create-worktree` cannot run again.")
-    earlier = [i for i in range(task["position"]) if matches(i)]
-    if earlier:
-        return earlier[-1]
-    if any(matches(i) for i in range(task["position"], len(task["steps"]))):
-        raise FactoryError("This step is not before the current step. To move forward, skip steps with `factory skip`, after user approval.")
-    raise FactoryError(f"This task has no step `{target}`.")
+    if found[0] == task["position"]:
+        raise FactoryError("The task is already on this step.")
+    return found[0]
+
+
+def require_reachable(ctx, task, index):
+    key = routes.not_taken(task, index)
+    if key:
+        raise FactoryError(f"The task did not take the path `{task['steps'][index]['choice_path']}` of the choice on `{key}`. "
+                           f"To change the path, go back to the step before the choice, and set `{key}` to another value.")
+    steps = Registry.load(ctx).steps
+    for i in routes.passed(task, task["position"], index):
+        if any(sid in steps and steps[sid].required for sid in task["steps"][i]["path"]):
+            raise FactoryError(f"The step `{state.step_path_str(task, i)}` is required. `factory goto` cannot pass over it.")
 
 
 def goto(ctx, tid, target, reason):
     task = state.load(ctx, tid)
     require_open(task)
     index = find_target(task, target)
+    require_reachable(ctx, task, index)
+    position = task["position"]
     from_path, to_path = state.step_path_str(task), state.step_path_str(task, index)
 
     def change(t):
         require_unchanged(t, task["position"], ADVANCE_STATUSES)
         key = str(index)
         t["goto_counts"][key] = t["goto_counts"].get(key, 0) + 1
-        t["position"] = index
+        routes.jump(t, index, t["position"])
         clear_step(t)
-        loops.reset_counts(t, index)
         if t["goto_counts"][key] >= MAX_JUMPS:
             state.set_status(t, "blocked", f"loop on {to_path}")
         else:
@@ -448,7 +540,7 @@ def goto(ctx, tid, target, reason):
         events.log(ctx, tid, "task_blocked", to_path, reason=task["status_reason"])
         session.notify(ctx, f"Task {tid} is blocked: {task['status_reason']}")
         return f"The task is blocked: {task['status_reason']}. Ask the user what to do."
-    return f"Moved back to {to_path}. Run `{cmd(task, 'next')}`."
+    return f"Moved {'back' if index < position else 'forward'} to {to_path}. Run `{cmd(task, 'next')}`."
 
 
 def wait(ctx, tid):
@@ -484,7 +576,7 @@ def end_wait(ctx, tid, how):
     entry, step = load_step(ctx, task)
     path = state.step_path_str(task)
     kind, text = settle(ctx, tid, task["position"], ("waiting_external",),
-                        lambda: events.log(ctx, tid, "external_event", path, how=how))
+                        lambda: events.log(ctx, tid, "external_event", path, how=how), stay_without_path=True)
     task = state.load(ctx, tid)
     happened = (step.done_when or "An external event.").removesuffix(".")
     session.notify(ctx, f"Task {tid}: {step.done_when or 'the external event happened'}")
