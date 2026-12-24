@@ -291,11 +291,13 @@ def forward(t, reason=None):
         state.set_status(t, "active")
 
 
-def move(ctx, tid, event_type, position, statuses, first_event, decide=None):
+def move(ctx, tid, event_type, position, statuses, first_event, decide=None, require=None):
     info = {}
 
     def change(t):
         require_unchanged(t, position, statuses)
+        if require:
+            require(t)
         info.clear()
         info.update(kind="step", column=t["column"], path=state.step_path_str(t))
         if first_event:
@@ -350,11 +352,11 @@ def done(ctx, tid):
         if not ok:
             events.log(ctx, tid, "done_check_failed", state.step_path_str(task), output=output)
             raise FactoryError(f"The done check failed. The step is not done.\nCheck: {step.done_check}\n{output}")
-    return settle(ctx, tid, task["position"])[1]
+    return settle(ctx, tid, task["position"], require=lambda t: require_started(t, step))[1]
 
 
-def settle(ctx, tid, position, statuses=ADVANCE_STATUSES, first_event=None):
-    task, info = move(ctx, tid, "step_done", position, statuses, first_event, decide_loop)
+def settle(ctx, tid, position, statuses=ADVANCE_STATUSES, first_event=None, require=None):
+    task, info = move(ctx, tid, "step_done", position, statuses, first_event, decide_loop, require=require)
     if info["kind"] == "loop":
         return "loop", looped(ctx, tid, task, info)
     if info["kind"] == "limit":
@@ -458,7 +460,13 @@ def wait(ctx, tid):
     if not step.wait_external:
         raise FactoryError(f"The step `{step.id}` does not wait for an external event.")
     reason = step.done_when or "An external event."
-    task = state.update(ctx, tid, lambda t: state.set_status(t, "waiting_external", reason))
+
+    def change(t):
+        require_unchanged(t, task["position"], ADVANCE_STATUSES)
+        require_started(t, step)
+        state.set_status(t, "waiting_external", reason)
+
+    task = state.update(ctx, tid, change)
     events.log(ctx, tid, "waiting_started", state.step_path_str(task), reason=reason)
     return "The task now waits for the external event. Stop here. The factory sends you a message when it happens."
 
