@@ -2,121 +2,310 @@
 import json
 import os
 import sys
+from contextlib import contextmanager
+from pathlib import Path
 
-log = os.environ["FAKE_HERDR_LOG"]
-with open(log, "a") as f:
-    f.write(json.dumps(sys.argv[1:]) + "\n")
-args = sys.argv[1:]
-mode = os.environ.get("FAKE_HERDR_MODE", "ok")
-main = os.environ.get("FAKE_HERDR_MAIN", "")
-closed_log = log + ".closed"
-pane = {"pane_id": "w9:p1", "workspace_id": "w9", "tab_id": "w9:t1"}
-
-
-def option(name):
-    return args[args.index(name) + 1] if name in args else None
+FOLDER_VARIABLE = "FAKE_HERDR_DIR"
+WORKTREE_ID = "w9"
+MAIN_ID = "w8"
+CREATED_ID = "w7"
+FIRST_SPARE_NUMBER = 10
 
 
-def logged():
-    with open(log) as f:
-        return [json.loads(line) for line in f]
+class HerdrError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
 
 
-def closed_ids():
-    if not os.path.exists(closed_log):
-        return set()
-    with open(closed_log) as f:
-        return set(f.read().split())
+def same_folder(a, b):
+    return os.path.realpath(a) == os.path.realpath(b)
 
 
-def main_workspace(workspace_id, linked=False):
-    return {
-        "workspace_id": workspace_id,
-        "label": "main",
-        "worktree": {"checkout_path": main, "is_linked_worktree": linked, "repo_root": main},
-    }
+def tab_number(tab_id):
+    return int(tab_id.rsplit(":t", 1)[1])
 
 
-def workspace_list():
-    workspaces = [{"workspace_id": "w1", "label": "other"}]
-    if os.environ.get("FAKE_HERDR_EXISTING_WS") == "1":
-        workspaces.append(main_workspace("w5"))
-    opened = [call for call in logged() if call[:2] == ["worktree", "open"]]
-    if opened:
-        checkout = opened[-1][opened[-1].index("--path") + 1]
-        workspaces.append({"workspace_id": "w9", "label": "wt", "worktree": {"checkout_path": checkout, "is_linked_worktree": True, "repo_root": main}})
-        if os.environ.get("FAKE_HERDR_EXTRA_WS") == "1":
-            workspaces.append(main_workspace("w8"))
-    if os.environ.get("FAKE_HERDR_LINKED_WS") == "1":
-        workspaces.append({"workspace_id": "w6", "label": "wt2", "worktree": {"checkout_path": "/wt2", "is_linked_worktree": True, "repo_root": main}})
-    gone = closed_ids()
-    return [w for w in workspaces if w["workspace_id"] not in gone]
+def error_text(code):
+    return json.dumps({"error": {"code": code, "message": code}})
 
 
-if args[:2] in (["tab", "close"], ["workspace", "close"]) and (os.environ.get("FAKE_HERDR_CLOSE_FAILS") == "1" or os.environ.get("FAKE_HERDR_GONE") == "1" or os.environ.get("FAKE_HERDR_LIST_FAILS") == "1"):
-    print(json.dumps({"error": {"code": "close_failed"}}))
-    sys.exit(1)
-elif args[:2] == ["workspace", "close"] and os.environ.get("FAKE_HERDR_GROUP_CLOSE") == "1" and args[2] in ("w5", "w8"):
-    print(json.dumps({"error": {"code": "workspace_group_close_required", "message": "workspace has linked worktree workspaces; use --group"}}))
-    sys.exit(1)
-elif args[:2] in (["tab", "list"], ["workspace", "list"]) and os.environ.get("FAKE_HERDR_LIST_FAILS") == "1":
-    sys.exit(1)
-elif args[:2] in (["tab", "list"], ["workspace", "list"]) and os.environ.get("FAKE_HERDR_GONE") == "1":
-    print(json.dumps({"result": {"type": "tab_list" if args[0] == "tab" else "workspace_list", "tabs" if args[0] == "tab" else "workspaces": []}}))
-elif args[:2] == ["worktree", "open"]:
-    if os.environ.get("FAKE_HERDR_NO_TAB_ID") == "1":
-        del pane["tab_id"]
-    already_open = os.environ.get("FAKE_HERDR_ALREADY_OPEN") == "1"
-    print(json.dumps({"result": {"already_open": already_open, "type": "worktree_opened", "workspace": {"workspace_id": "w9"}, "tab": {"tab_id": "w9:t1"}, "root_pane": pane}}))
-elif args[:2] == ["tab", "list"]:
-    ws = option("--workspace")
-    tabs = []
-    if ws == "w8":
-        tabs.append({"tab_id": "w8:t1", "workspace_id": ws, "agent_status": os.environ.get("FAKE_HERDR_W8_STATUS", "unknown")})
-    else:
-        if ws in ("w9", "w7"):
-            tabs.append({"tab_id": f"{ws}:t1", "workspace_id": ws, "agent_status": os.environ.get("FAKE_HERDR_FIRST_TAB_STATUS", "idle")})
-        if any(c[:2] == ["tab", "create"] and c[c.index("--workspace") + 1] == ws for c in logged()):
-            tabs.append({"tab_id": f"{ws}:t2", "workspace_id": ws, "agent_status": "idle"})
-        if os.environ.get("FAKE_HERDR_OTHER_TAB") == "1":
-            tabs.append({"tab_id": f"{ws}:t9", "workspace_id": ws, "agent_status": os.environ.get("FAKE_HERDR_OTHER_TAB_STATUS", "unknown")})
-    gone = closed_ids()
-    tabs = [t for t in tabs if t["tab_id"] not in gone]
-    forced = os.environ.get("FAKE_HERDR_TAB_LIST_OUTPUT")
-    print(forced if forced else json.dumps({"result": {"type": "tab_list", "tabs": tabs}}))
-elif args[:2] == ["workspace", "list"]:
-    print(json.dumps({"result": {"type": "workspace_list", "workspaces": workspace_list()}}))
-elif args[:2] == ["workspace", "create"]:
-    created = {"pane_id": "w7:p1", "workspace_id": "w7", "tab_id": "w7:t1"}
-    print(json.dumps({"result": {"workspace": {"workspace_id": "w7"}, "tab": {"tab_id": "w7:t1"}, "root_pane": created}}))
-elif args[:2] == ["tab", "create"]:
-    workspace_id = option("--workspace") or "w0"
-    tab_pane = {"pane_id": f"{workspace_id}:p2", "workspace_id": workspace_id, "tab_id": f"{workspace_id}:t2"}
-    print(json.dumps({"result": {"tab": {"tab_id": f"{workspace_id}:t2"}, "root_pane": tab_pane}}))
-elif args[:2] == ["agent", "start"] and len([c for c in logged() if c[:2] == ["agent", "start"]]) <= int(os.environ.get("FAKE_HERDR_BUSY_STARTS", "0")):
-    busy = {"error": {"code": "agent_pane_busy", "message": "agent target pane is not an available shell"}}
-    print(json.dumps(busy), file=getattr(sys, os.environ.get("FAKE_HERDR_BUSY_STREAM", "stderr")))
-    sys.exit(1)
-elif args[:2] == ["agent", "start"] and mode == "trust":
-    print(json.dumps({"error": {"code": "agent_not_ready"}}))
-    sys.exit(1)
-elif args[:2] == ["agent", "read"]:
-    screen = os.environ.get("FAKE_HERDR_SCREEN")
-    print(screen if screen else "Quick safety check: Is this a project you created or one you trust?\n Yes, I trust this folder" if mode == "trust" else "ready")
-elif args[:2] == ["agent", "get"]:
-    name = args[2]
-    started = [c for c in logged() if c[:3] == ["agent", "start", name]]
-    present = bool(started) or name in os.environ.get("FAKE_HERDR_TAKEN", "").split(",") or os.environ.get("FAKE_HERDR_PRESENT") == "1"
-    if mode == "gone" or not present:
-        print(json.dumps({"error": {"code": "agent_not_found"}}))
-        sys.exit(1)
-    tab_id = os.environ.get("FAKE_HERDR_AGENT_TAB")
-    if not tab_id:
-        pane_id = started[-1][started[-1].index("--pane") + 1] if started else "w9:p1"
-        tab_id = pane_id.replace(":p", ":t")
-    print(json.dumps({"result": {"agent": {"name": name, "agent_status": "idle", "tab_id": tab_id, "workspace_id": tab_id.split(":")[0], "focused": os.environ.get("FAKE_HERDR_FOCUSED") == "1"}}}))
-else:
-    if args[:2] in (["workspace", "close"], ["tab", "close"]):
-        with open(closed_log, "a") as f:
-            f.write(args[2] + "\n")
-    print(json.dumps({"result": {"type": "ok"}}))
+class State:
+    def __init__(self):
+        self.workspaces = []
+        self.agents = {}
+        self.answers = []
+        self.used_ids = []
+        self.add_workspace("w1", label="other")
+
+    def new_workspace_id(self, preferred):
+        if preferred not in self.used_ids:
+            return preferred
+        number = FIRST_SPARE_NUMBER
+        while f"w{number}" in self.used_ids:
+            number += 1
+        return f"w{number}"
+
+    def add_workspace(self, workspace_id, label=None, cwd=None, worktree=None, tabs=None):
+        workspace = {"workspace_id": workspace_id, "label": label or workspace_id, "cwd": cwd, "worktree": worktree, "tabs": [], "last_tab": 0}
+        self.workspaces.append(workspace)
+        self.used_ids.append(workspace_id)
+        for tab in tabs or [{"tab_id": f"{workspace_id}:t1"}]:
+            self.add_tab(workspace, **tab)
+        return workspace
+
+    def add_tab(self, workspace, tab_id=None, agent_status="unknown"):
+        tab_id = tab_id or f"{workspace['workspace_id']}:t{workspace['last_tab'] + 1}"
+        workspace["last_tab"] = max(workspace["last_tab"], tab_number(tab_id))
+        tab = {"tab_id": tab_id, "workspace_id": workspace["workspace_id"], "agent_status": agent_status}
+        workspace["tabs"].append(tab)
+        return tab
+
+    def add_agent(self, name, tab_id, status="idle", focused=False):
+        _, tab = self.find_tab(tab_id)
+        tab["agent_status"] = status
+        self.agents[name] = {"tab_id": tab_id, "focused": focused}
+
+    def find_workspace(self, workspace_id):
+        for workspace in self.workspaces:
+            if workspace["workspace_id"] == workspace_id:
+                return workspace
+        raise HerdrError("workspace_not_found")
+
+    def find_tab(self, tab_id):
+        for workspace in self.workspaces:
+            for tab in workspace["tabs"]:
+                if tab["tab_id"] == tab_id:
+                    return workspace, tab
+        raise HerdrError("tab_not_found")
+
+    def find_agent(self, name):
+        if name not in self.agents:
+            raise HerdrError("agent_not_found")
+        return self.agents[name]
+
+    def find_checkout(self, path):
+        return next((w for w in self.workspaces if w["worktree"] and same_folder(w["worktree"]["checkout_path"], path)), None)
+
+    def has_linked_workspaces(self, workspace):
+        main = workspace["worktree"]
+        if not main or main["is_linked_worktree"]:
+            return False
+        worktrees = [w["worktree"] for w in self.workspaces if w["worktree"]]
+        return any(w["is_linked_worktree"] and same_folder(w["repo_root"], main["repo_root"]) for w in worktrees)
+
+    def remove_workspace(self, workspace):
+        for tab in workspace["tabs"]:
+            self.forget_agents(tab["tab_id"])
+        self.workspaces.remove(workspace)
+
+    def forget_agents(self, tab_id):
+        self.agents = {name: agent for name, agent in self.agents.items() if agent["tab_id"] != tab_id}
+
+    def open_main_workspace(self, repo):
+        if self.find_checkout(repo):
+            return
+        worktree = worktree_data(repo, repo)
+        for workspace in self.workspaces:
+            if workspace["cwd"] and same_folder(workspace["cwd"], repo):
+                workspace["worktree"] = worktree
+                return
+        self.add_workspace(self.new_workspace_id(MAIN_ID), label="main", worktree=worktree)
+
+    def take_answer(self, args):
+        for answer in self.answers:
+            words = answer["command"].split()
+            if args[:len(words)] != words:
+                continue
+            if answer["times"] is not None:
+                answer["times"] -= 1
+                if answer["times"] == 0:
+                    self.answers.remove(answer)
+            return answer
+        return None
+
+
+def worktree_data(checkout, repo):
+    return {"checkout_path": str(checkout), "is_linked_worktree": not same_folder(checkout, repo), "repo_root": str(repo)}
+
+
+def state_path(folder):
+    return Path(folder) / "state.json"
+
+
+def calls_path(folder):
+    return Path(folder) / "calls.jsonl"
+
+
+def read_calls(folder):
+    path = calls_path(folder)
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@contextmanager
+def open_state(folder):
+    path = state_path(folder)
+    state = State()
+    if path.exists():
+        vars(state).update(json.loads(path.read_text()))
+    yield state
+    path.write_text(json.dumps(vars(state)))
+
+
+def option(args, name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def opened(workspace, tab):
+    pane = {"pane_id": tab["tab_id"].replace(":t", ":p"), "workspace_id": workspace["workspace_id"], "tab_id": tab["tab_id"]}
+    return {"workspace": {"workspace_id": workspace["workspace_id"]}, "tab": {"tab_id": tab["tab_id"]}, "root_pane": pane}
+
+
+def workspace_list(state, args):
+    listed = []
+    for workspace in state.workspaces:
+        row = {"workspace_id": workspace["workspace_id"], "label": workspace["label"]}
+        if workspace["worktree"]:
+            row["worktree"] = workspace["worktree"]
+        listed.append(row)
+    return {"type": "workspace_list", "workspaces": listed}
+
+
+def workspace_create(state, args):
+    workspace = state.add_workspace(state.new_workspace_id(CREATED_ID), label=option(args, "--label"), cwd=option(args, "--cwd"))
+    return opened(workspace, workspace["tabs"][0])
+
+
+def workspace_close(state, args):
+    workspace = state.find_workspace(args[2])
+    if state.has_linked_workspaces(workspace):
+        raise HerdrError("workspace_group_close_required")
+    state.remove_workspace(workspace)
+    return {"type": "ok"}
+
+
+def workspace_rename(state, args):
+    state.find_workspace(args[2])["label"] = args[3]
+    return {"type": "workspace_info"}
+
+
+def worktree_open(state, args):
+    repo, checkout = option(args, "--cwd"), option(args, "--path")
+    workspace = state.find_checkout(checkout)
+    already_open = workspace is not None
+    if not already_open:
+        state.open_main_workspace(repo)
+        workspace = state.add_workspace(state.new_workspace_id(WORKTREE_ID), label=option(args, "--label"), worktree=worktree_data(checkout, repo))
+    return {"type": "worktree_opened", "already_open": already_open, **opened(workspace, workspace["tabs"][0])}
+
+
+def tab_list(state, args):
+    return {"type": "tab_list", "tabs": state.find_workspace(option(args, "--workspace"))["tabs"]}
+
+
+def tab_create(state, args):
+    workspace = state.find_workspace(option(args, "--workspace"))
+    return opened(workspace, state.add_tab(workspace))
+
+
+def tab_close(state, args):
+    workspace, tab = state.find_tab(args[2])
+    if len(workspace["tabs"]) > 1:
+        workspace["tabs"].remove(tab)
+        state.forget_agents(tab["tab_id"])
+        return {"type": "ok"}
+    if state.has_linked_workspaces(workspace):
+        raise HerdrError("confirmation_required")
+    state.remove_workspace(workspace)
+    return {"type": "ok"}
+
+
+def tab_rename(state, args):
+    state.find_tab(args[2])
+    return {"type": "tab_info"}
+
+
+def agent_start(state, args):
+    try:
+        state.add_agent(args[2], option(args, "--pane").replace(":p", ":t"))
+    except HerdrError:
+        raise HerdrError("agent_pane_not_found")
+    return {"type": "ok"}
+
+
+def agent_get(state, args):
+    agent = state.find_agent(args[2])
+    workspace, tab = state.find_tab(agent["tab_id"])
+    return {"agent": {
+        "name": args[2], "agent_status": tab["agent_status"], "tab_id": tab["tab_id"],
+        "workspace_id": workspace["workspace_id"], "focused": agent["focused"],
+    }}
+
+
+def agent_rename(state, args):
+    state.agents[args[3]] = state.find_agent(args[2])
+    del state.agents[args[2]]
+    return {"type": "ok"}
+
+
+def agent_read(state, args):
+    state.find_agent(args[2])
+    return "ready"
+
+
+def agent_action(state, args):
+    state.find_agent(args[2])
+    return {"type": "ok"}
+
+
+def notification_show(state, args):
+    return {"type": "ok"}
+
+
+COMMANDS = {
+    "workspace list": workspace_list,
+    "workspace create": workspace_create,
+    "workspace close": workspace_close,
+    "workspace rename": workspace_rename,
+    "worktree open": worktree_open,
+    "tab list": tab_list,
+    "tab create": tab_create,
+    "tab close": tab_close,
+    "tab rename": tab_rename,
+    "agent start": agent_start,
+    "agent get": agent_get,
+    "agent rename": agent_rename,
+    "agent read": agent_read,
+    "agent prompt": agent_action,
+    "agent focus": agent_action,
+    "agent send-keys": agent_action,
+    "agent wait": agent_action,
+    "notification show": notification_show,
+}
+
+
+def execute(state, args):
+    forced = state.take_answer(args)
+    if forced:
+        return forced["stdout"], forced["stderr"], forced["exit_code"]
+    try:
+        result = COMMANDS[" ".join(args[:2])](state, args)
+    except HerdrError as e:
+        return "", error_text(e.code), 1
+    return result if isinstance(result, str) else json.dumps({"result": result}), "", 0
+
+
+def main():
+    folder = os.environ[FOLDER_VARIABLE]
+    args = sys.argv[1:]
+    with open(calls_path(folder), "a") as f:
+        f.write(json.dumps(args) + "\n")
+    with open_state(folder) as state:
+        stdout, stderr, exit_code = execute(state, args)
+    print(stdout)
+    print(stderr, file=sys.stderr)
+    return exit_code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

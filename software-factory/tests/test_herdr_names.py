@@ -1,10 +1,6 @@
-import json
-import os
-import stat
-
 import pytest
 
-from conftest import SF, fake_calls
+from conftest import fake_calls
 from factory import repo
 from factory.adapters.base import HERDR_NAME_RE, herdr_name
 from factory.adapters.fake import FakeAdapter
@@ -45,21 +41,12 @@ def test_fake_adapter_returns_the_real_name(inited):
     assert call["name"] == LONG and call["herdr_name"] == herdr_name(LONG)
 
 
-def test_herdr_adapter_starts_with_the_real_name(tmp_path, monkeypatch, origin_repo):
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    exe = bindir / "herdr"
-    exe.write_text(f"#!/bin/sh\nexec python3 {SF / 'tests' / 'fake_herdr.py'} \"$@\"\n")
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    log = tmp_path / "herdr.log"
-    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
-    monkeypatch.setenv("FAKE_HERDR_LOG", str(log))
-    monkeypatch.setenv("FAKE_HERDR_MAIN", str(origin_repo))
+def test_herdr_adapter_starts_with_the_real_name(herdr, origin_repo):
     adapter = HerdrAdapter(repo.load_ctx(cwd=origin_repo))
     handle = adapter.start_session(LONG, origin_repo / "wt", "p", [])
     real = herdr_name(LONG)
     assert handle["agent"] == real
-    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    calls = herdr.calls()
     assert any(c[:3] == ["agent", "start", real] for c in calls)
     opened = [c for c in calls if c[:2] == ["worktree", "open"]][0]
     assert opened[opened.index("--label") + 1] == real

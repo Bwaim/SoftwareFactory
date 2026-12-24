@@ -1,11 +1,7 @@
-import json
-import os
-import stat
-
 import pytest
 import yaml
 
-from conftest import SF, events, fake_calls, fake_config, make_task, task_json, write_pipeline, write_step
+from conftest import events, fake_calls, fake_config, make_task, task_json, write_pipeline, write_step
 from factory import engine, launch, rename, repo
 
 
@@ -191,28 +187,20 @@ def test_rows_and_task_list_show_display_name(tp):
     assert "ht-4549 (fix-the-list)" in tp.factory("tasks").stdout
 
 
-def test_herdr_names_are_renamed_with_the_stub(tp, monkeypatch, tmp_path):
+def test_herdr_names_are_renamed_with_the_stub(herdr, tp, monkeypatch):
     for key, value in tp.factory.env.items():
         monkeypatch.setenv(key, value)
     yaml_path = tp.fdir / "factory.yaml"
     data = yaml.safe_load(yaml_path.read_text())
     data["terminal"] = "herdr"
     yaml_path.write_text(yaml.safe_dump(data))
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    exe = bindir / "herdr"
-    exe.write_text(f"#!/bin/sh\nexec python3 {SF / 'tests' / 'fake_herdr.py'} \"$@\"\n")
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    log = tmp_path / "herdr.log"
-    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
-    monkeypatch.setenv("FAKE_HERDR_LOG", str(log))
-    monkeypatch.setenv("FAKE_HERDR_MAIN", str(tp.repo))
-    monkeypatch.setenv("FAKE_HERDR_PRESENT", "1")
+    herdr.add_workspace("w9")
+    herdr.add_agent("fix-the-list", "w9:t1")
     ctx = repo.load_ctx(cwd=tp.repo)
     tid = "fix-the-list"
     make_task(ctx, tid=tid, worktree=str(tp.repo), terminal_handle={"agent": tid, "workspace": "w9", "tab": "w9:t1"})
     engine.set_state(ctx, tid, "ticket", "HT-4549")
-    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    calls = herdr.calls()
     assert ["agent", "rename", tid, "ht-4549"] in calls
     assert ["tab", "rename", "w9:t1", "ht-4549"] in calls
     assert ["workspace", "rename", "w9", "ht-4549"] in calls
