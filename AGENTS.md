@@ -12,6 +12,13 @@ Default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wont
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+## Factory definitions
+
+The `.factory` folder is only in the main checkout, not in worktrees. Do not search the disk for it.
+
+- Read a step: `factory step show <id>`. Add `--json` to see all its fields, such as `done_when` and `outputs`.
+- Read a pipeline: run `factory pipeline list --json`, then read the file at its `path`.
+
 ## Tests
 
 Run all test commands from `software-factory/`.
