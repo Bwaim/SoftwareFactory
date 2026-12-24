@@ -356,7 +356,7 @@ def done(ctx, tid):
 
 
 def settle(ctx, tid, position, statuses=ADVANCE_STATUSES, first_event=None, require=None):
-    task, info = move(ctx, tid, "step_done", position, statuses, first_event, decide_loop, require)
+    task, info = move(ctx, tid, "step_done", position, statuses, first_event, decide_loop, require=require)
     if info["kind"] == "loop":
         return "loop", looped(ctx, tid, task, info)
     if info["kind"] == "limit":

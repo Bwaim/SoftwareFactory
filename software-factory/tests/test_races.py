@@ -99,7 +99,7 @@ def test_end_wait_twice_ends_once(inited, monkeypatch):
     assert [e["type"] for e in events(ctx.fdir, "t1")].count("external_event") == 1
 
 
-def awaiting_approval(inited, manifest):
+def ctx_awaiting_approval(inited, manifest):
     write_step(inited.fdir, "user-validation", manifest)
     write_step(inited.fdir, "after", {})
     write_pipeline(inited.fdir, {"id": "ap", "steps": ["user-validation", "after"]})
@@ -110,7 +110,7 @@ def awaiting_approval(inited, manifest):
 
 
 def test_done_racing_with_request_changes_keeps_the_step_open(inited, monkeypatch):
-    ctx = awaiting_approval(inited, {})
+    ctx = ctx_awaiting_approval(inited, {})
     start = task_json(ctx.fdir, "t1")["position"]
     interfere_once(monkeypatch, lambda: engine.request_changes(ctx, "t1", "more"))
     with pytest.raises(FactoryError, match="has not started"):
@@ -120,7 +120,7 @@ def test_done_racing_with_request_changes_keeps_the_step_open(inited, monkeypatc
 
 
 def test_wait_racing_with_request_changes_does_not_wait(inited, monkeypatch):
-    ctx = awaiting_approval(inited, {"wait_external": True})
+    ctx = ctx_awaiting_approval(inited, {"wait_external": True})
     interfere_once(monkeypatch, lambda: engine.request_changes(ctx, "t1", "more"))
     with pytest.raises(FactoryError, match="has not started"):
         engine.wait(ctx, "t1")
